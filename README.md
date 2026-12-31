@@ -1,20 +1,28 @@
 # Notas de voz
 
-Presionas una tecla, hablas, la vuelves a presionar, y lo que dijiste queda escrito en una nota. Funciona encima de cualquier programa, también dentro de un juego. Todo se hace en tu PC: el audio nunca sale a internet.
+Presionas una tecla, hablas, la vuelves a presionar, y lo que dijiste queda escrito en una nota. Mientras hablas lo vas viendo en una burbuja. Funciona encima de cualquier programa, también dentro de un juego. Todo se hace en tu PC: el audio nunca sale a internet.
 
 ![Panel](docs/img/panel.png)
 
 Está escrito en [Blood](https://github.com/anomalyco/blood) y transcribe con [TinyASR](https://github.com/dkaraush/tinyasr), el modelo de voz a texto de Telegram. Es para Windows 10 y 11 de 64 bits.
 
+![Burbuja](docs/img/burbuja.png)
+
 ## Usarlo
 
 1. Abre `notas-voz.exe`. No muestra ventana: se queda esperando la tecla.
-2. Presiona <kbd>&lt;</kbd> para empezar (un pitido agudo) y otra vez para terminar (dos graves). Unos segundos después el texto está en la nota.
+2. Presiona <kbd>&lt;</kbd> para empezar (un pitido agudo) y otra vez para terminar (dos graves). Mientras tanto, la burbuja de abajo de la pantalla va mostrando lo que entiende. Unos segundos después el texto está en la nota.
 3. Presiona <kbd>AltGr</kbd> + <kbd>&lt;</kbd> para abrir el panel, y otra vez, o <kbd>Esc</kbd>, para cerrarlo.
 
 Las dos teclas se cambian en **Ajustes**: das clic en la tecla actual y presionas la nueva, sola o combinada. Las que sirven para escribir (letras, números, espacio) solo se aceptan con Ctrl, Alt o AltGr, porque una tecla registrada deja de llegarles a los demás programas.
 
 La tecla de grabar también responde con Shift o Ctrl presionados, para que funcione mientras corres o te agachas en un juego.
+
+### El texto en vivo
+
+La burbuja no recibe clics ni teclas y se cierra sola. Si el panel está abierto, el texto también sale ahí. Es un borrador: al terminar se repasa el audio completo, y eso es lo que queda en la nota. Se apaga en **Ajustes → Burbuja mientras hablas**.
+
+Un juego en pantalla completa *exclusiva* la tapa; en ventana sin bordes sí se ve.
 
 ### El panel
 
@@ -69,10 +77,11 @@ notas-voz salir                           lo apaga
 | | Memoria | Procesador |
 | --- | --- | --- |
 | Esperando la tecla | 7 MB (4 MB propios) | 0 |
+| Grabando con texto en vivo | 68 MB, más la burbuja | un tercio de un núcleo |
 | Transcribiendo | 129 MB como máximo | unos segundos |
 | Con el panel abierto | 110 MB | solo mientras se ve |
 
-El transcriptor y el panel son programas aparte que se cierran al terminar. Una grabación de 82 segundos tardó unos 3 segundos en quedar escrita. En 27 notas reales en español, el texto difirió un 5.6 % de las palabras respecto a Whisper large-v3.
+El transcriptor, la burbuja y el panel son programas aparte que se cierran al terminar. Una grabación de 82 segundos tardó unos 3 segundos en quedar escrita. En 27 notas reales en español, el texto difirió un 5.6 % de las palabras respecto a Whisper large-v3.
 
 ## Si algo falla
 

@@ -11,6 +11,8 @@ pub extern service Win {
     fn cerrar(h: u64) -> i32 = "CloseHandle"
     fn abrir(hwnd: u64, verbo: std.ffi.CStr, que: std.ffi.CStr, args: u64, carpeta: u64, como: i32) -> u64 = "ShellExecuteA"
     fn ejecutar(linea: std.ffi.CStr, como: u32) -> u32 = "WinExec"
+    fn crear_proceso(programa: u64, @ptr mut linea: [u8], sp: u64, sh: u64, hereda: i32, banderas: u32, entorno: u64,
+        carpeta: u64, @ptr mut inicio: [u8], @ptr mut info: [u64]) -> i32 = "CreateProcessA"
     fn ruta_propia(modulo: u64, mut b: [u8]) -> u32 = "GetModuleFileNameA"
     fn reg_poner(raiz: u64, clave: std.ffi.CStr, valor: std.ffi.CStr, tipo: u32, dato: [u8]) -> i32 = "RegSetKeyValueA"
     fn reg_quitar(raiz: u64, clave: std.ffi.CStr, valor: std.ffi.CStr) -> i32 = "RegDeleteKeyValueA"
@@ -49,6 +51,20 @@ pub fn encender() -> bool needs { Win } {
     let ruta = "\"${carpeta_propia()}/notas-voz.exe\""
     provide { std.mem.Arena } {
         try { Win.ejecutar(std.ffi.CStr.from_str(ruta)?, 0) >= 32 } catch { std.Malformed { .. } => false }
+    }
+}
+
+/// Pide el texto en vivo de la grabación en curso.
+pub fn seguir_voz() needs { Win } {
+    let ruta = "\"${carpeta_propia()}/notas-voz-transcriptor.exe\" --vivo"
+    let linea = std.bytes.of_str(ruta)
+    linea.push(0)
+    let inicio: [u8; 104] = [0; 104]
+    inicio[0] = 104
+    let info: [u64; 3] = [0; 3]
+    if Win.crear_proceso(0, mut linea, 0, 0, 0, 0, 0, 0, mut inicio, mut info) != 0 {
+        let _ = Win.cerrar(info[0])
+        let _ = Win.cerrar(info[1])
     }
 }
 

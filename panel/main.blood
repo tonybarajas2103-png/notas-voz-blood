@@ -17,6 +17,7 @@ enum Msg {
     Ajustes(bool)
     Capturar(Cual)
     Pitidos
+    Burbuja
     Arranque
     Vocabulario(str)
     Cerrar
@@ -43,6 +44,13 @@ struct Panel {
     aviso: str = ""
     vueltas: u64 = 0
     foto: bool = false
+    vivo: nucleo.Vivo = nucleo.Vivo {}
+    /// Fondo de luces y el tamaño al que se estira.
+    fondo: ui.ImageId = ui.ImageId.none()
+    /// Windows está dibujando el escritorio borroso detrás de la ventana.
+    traslucido: bool = false
+    ancho: f32 = 900.0
+    alto: f32 = 600.0
 }
 
 fn Panel.nombre_grabar(p: Panel) -> str { nucleo.nombre_tecla(p.cfg.grabar, p.letrero_grabar) }
@@ -78,7 +86,11 @@ fn Panel.pulso(mut p: Panel) needs { Win, std.sys.Fs, std.sys.Clock } {
     }
     if p.foto || p.vueltas % 6 != 0 { return }
     p.prendido = residente() != 0
+    let antes = p.grabando
     p.grabando = p.prendido && grabando()
+    // El texto en vivo: si la burbuja ya lo pidió, este segundo proceso se da cuenta y se cierra.
+    if p.grabando && !antes { p.vivo = nucleo.Vivo {}; seguir_voz() }
+    if p.grabando { p.vivo = nucleo.leer_vivo(p.raiz) }
     p.teclas = nucleo.leer_estado_teclas(p.raiz)
     if p.armado != 0 && std.time.wall_ns() > p.armado { p.armado = 0 }
     if p.huella() != p.marca { p.releer() }
@@ -156,6 +168,7 @@ fn atender(mut p: Panel, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Win, std
             p.aviso = ""
             p.captura = .Some(cual)
         }
+        .Burbuja => { p.cfg.burbuja = !p.cfg.burbuja; p.guardar() }
         .Pitidos => { p.cfg.pitidos = !p.cfg.pitidos; p.guardar() }
         .Arranque => { poner_arranque(!p.arranque); p.arranque = arranca_con_windows() }
         .Vocabulario(t) => { p.cfg.vocabulario = move t; p.guardar() }
@@ -177,6 +190,9 @@ pub fn main() -> u8 {
         p.prendido = !foto.is_empty() || residente() != 0
         p.grabando = p.prendido && grabando()
         if args.len() >= 3 { p.ajustes = args[2] == "ajustes"; p.grabando = args[2] == "grabando" }
+        if p.foto && p.grabando {
+            p.vivo = nucleo.Vivo { nota: p.activa.clone(), firme: "El sonido de la recarga está muy bien, así se queda.", tentativo: "Lo que sí falta es que avise cuando" }
+        }
         let r = if foto.is_empty() { ui.app.Runner.open<Ventana, Msg>() } else { ui.app.Runner.open_headless<Ventana, Msg>() }
         defer r.close()
         let cuadros: u64 = 0
@@ -195,6 +211,18 @@ pub fn main() -> u8 {
             cuadros += 1
             // Siempre encima: sirve para leer las notas mientras se juega o se trabaja.
             if cuadros == 3 { let _ = ui.WindowHost.set_window_level(r.window_handle(Ventana {}), 1) }
+            if cuadros == 2 {
+                if !p.foto {
+                    let vidrio = ui.GlassKnobs { glass_opacity: 1.0, ..ui.GlassKnobs.off() }
+                    p.traslucido = ui.WindowHost.set_glass(r.window_handle(Ventana {}), [vidrio]) == 1
+                }
+                let px = pintar_fondo(if p.traslucido { 200 } else { 255 })
+                let _ = r.with_window(Ventana {}) { mut w => p.fondo = w.upload_image(px.view_of(), FONDO_W, FONDO_H) }
+                r.invalidate(Ventana {})
+            }
+            if r.window(Ventana {}) is .Some(i) {
+                if i.w != p.ancho || i.h != p.alto { p.ancho = i.w; p.alto = i.h; r.invalidate(Ventana {}) }
+            }
             if !foto.is_empty() && cuadros > 12 {
                 let ok = ui.WindowHost.screenshot(r.window_handle(Ventana {}), foto) == 1
                 return if ok { 0 } else { 3 }

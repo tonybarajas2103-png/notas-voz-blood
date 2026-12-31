@@ -1,15 +1,16 @@
 # Cómo está hecho
 
-Son tres programas y un paquete compartido:
+Son cuatro programas y un paquete compartido:
 
 | Paquete | Programa | Cuándo vive |
 | --- | --- | --- |
 | `residente` | `notas-voz.exe` | Siempre. Escucha las teclas y graba. |
 | `transcriptor` | `notas-voz-transcriptor.exe` | Se abre al terminar de grabar y se cierra al acabar. |
+| `burbuja` | `notas-voz-burbuja.exe` | Mientras se graba, si está activada. |
 | `panel` | `notas-voz-panel.exe` | Mientras se ve la ventana. |
 | `nucleo` | (biblioteca) | Notas, configuración, WAV y avisos entre programas. |
 
-**Por qué tres.** Lo que está siempre abierto debe pesar casi nada, y ni el modelo ni la tarjeta gráfica hacen falta para esperar una tecla. Al cerrarse el transcriptor y el panel, Windows recupera toda su memoria.
+**Por qué separados.** Lo que está siempre abierto debe pesar casi nada, y ni el modelo ni la tarjeta gráfica hacen falta para esperar una tecla. Al cerrarse los demás, Windows recupera toda su memoria.
 
 ## De la tecla al texto
 
@@ -19,6 +20,14 @@ Son tres programas y un paquete compartido:
 4. `transcriptor` procesa todos los `.pendiente`, del más viejo al más nuevo, y agrega cada texto a su nota.
 
 Los `.pendiente` son la cola. Si algo se interrumpe siguen ahí, y al arrancar `residente` los retoma junto con cualquier `.grabando` que haya quedado de un corte. Un audio que hace fallar al transcriptor dos veces se anota como «no se pudo transcribir» y no se vuelve a intentar.
+
+## El texto en vivo
+
+`notas-voz-transcriptor --vivo` lee el WAV conforme crece, se lo da al modo continuo de TinyASR y publica el resultado en `.vivo.json`: palabras firmes y palabras que todavía pueden cambiar. La burbuja y el panel solo leen ese archivo.
+
+Lo abre quien lo vaya a mostrar. El candado `.siguiendo` deja pasar a uno, así que da igual si lo piden los dos. Termina cuando desaparece `.grabando`, o a los 6 segundos sin audio nuevo por si el residente se cerró de golpe.
+
+No sustituye a la transcripción final, que ve el audio completo y acierta más.
 
 ## Decisiones
 

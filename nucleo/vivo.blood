@@ -1,0 +1,47 @@
+/// El texto que se va viendo mientras hablas. Lo escribe `transcriptor --vivo` y lo leen la burbuja y el panel.
+/// Es un borrador: al terminar, el transcriptor repasa el audio completo y eso es lo que queda en la nota.
+namespace nucleo
+
+@derive(std.Json, Eq)
+pub struct Vivo {
+    /// Audio del que se trata, relativo a la carpeta de notas.
+    pub audio: str = ""
+    pub nota: str = ""
+    /// Palabras que ya no cambian.
+    pub firme: str = ""
+    /// Palabras que todavía pueden cambiar.
+    pub tentativo: str = ""
+}
+
+pub fn ruta_vivo(raiz: str) -> str { "$raiz/.vivo.json" }
+
+pub fn leer_vivo(raiz: str) -> Vivo needs { std.sys.Fs } {
+    std.json.decode<Vivo>(std.sys.Fs.read_text(ruta_vivo(raiz)) ?? "") ?? Vivo {}
+}
+
+/// Lo último que se dijo, sin pasar de `tope` bytes y sin partir palabras.
+pub fn cola(t: str, tope: u64) -> str {
+    if t.len() <= tope { return t.clone() }
+    let i = t.len() - tope - 1
+    while i < t.len() && t.byte(i) != ' ' { i += 1 }
+    if i >= t.len() { return t.clone() }
+    "…${t[i + 1..t.len()]}"
+}
+
+/// La grabación que está en curso: `<audio>.grabando` más reciente.
+pub fn en_curso(raiz: str) -> Option<Pendiente> needs { std.sys.Fs } {
+    let mejor = ""
+    let nombre = ""
+    for n in std.sys.Fs.list("$raiz/audios") ?? [] {
+        if !(n.kind is .Dir) { continue }
+        for f in std.sys.Fs.list("$raiz/audios/${n.name}") ?? [] {
+            if f.name.ends_with(".grabando") && (nombre.is_empty() || std.Ord.cmp(f.name, nombre) is .Greater) {
+                nombre = f.name.clone()
+                mejor = "$raiz/audios/${n.name}/${f.name}"
+            }
+        }
+    }
+    if mejor.is_empty() { return .None }
+    let p: Pendiente = std.json.decode<Pendiente>(std.sys.Fs.read_text(mejor) ?? "") catch { _ => { return .None } }
+    .Some(move p)
+}

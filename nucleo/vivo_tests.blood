@@ -1,0 +1,8 @@
+namespace nucleo
+
+test "la cola conserva lo último sin partir palabras ni acentos" {
+    assert cola("hola", 10) == "hola"
+    assert cola("uno dos tres cuatro", 11) == "…tres cuatro"
+    assert cola("el avión pasó", 6) == "…pasó"
+    assert cola("palabralarguísima", 5) == "palabralarguísima"
+}

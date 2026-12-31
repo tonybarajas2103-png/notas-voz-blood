@@ -1,0 +1,158 @@
+/// Una burbuja de vidrio abajo de la pantalla con lo que vas diciendo. No recibe el foco ni el mouse,
+/// para no estorbar en un juego.
+namespace burbuja
+
+extern service Win {
+    fn crear_proceso(programa: u64, @ptr mut linea: [u8], sp: u64, sh: u64, hereda: i32, banderas: u32, entorno: u64,
+        carpeta: u64, @ptr mut inicio: [u8], @ptr mut info: [u64]) -> i32 = "CreateProcessA"
+    fn cerrar(h: u64) -> i32 = "CloseHandle"
+    fn ruta_propia(modulo: u64, mut b: [u8]) -> u32 = "GetModuleFileNameA"
+}
+
+@derive(Copy, Eq) enum Msg { Pulso }
+@derive(Copy, Eq, Show) struct Ventana {}
+
+struct Burbuja {
+    raiz: str
+    foto: bool = false
+    marca: str = ""
+    nota: str = ""
+    texto: str = ""
+    segundos: u64 = 0
+    pulsos: u64 = 0
+    fin: u64 = 0
+}
+
+const ANCHO: f32 = 680.0
+const ALTO: f32 = 150.0
+const PULSO_MS: i64 = 100
+/// Cuánto se queda el «Guardado» antes de cerrarse.
+const DESPEDIDA: u64 = 12
+
+fn carpeta_propia() -> str needs { Win } {
+    let b: [u8; 1024] = [0; 1024]
+    let n = Win.ruta_propia(0, mut b).to_u64()
+    let yo = (std.text.from_utf8_slice(b[0..n]) ?? "").replace("\\", "/")
+    std.path.parent(yo) ?? "."
+}
+
+/// Arranca el transcriptor en vivo. Si el panel ya abrió uno, este nuevo se da cuenta y se cierra.
+fn seguir_voz() needs { Win } {
+    let linea = std.bytes.of_str("\"${carpeta_propia()}/notas-voz-transcriptor.exe\" --vivo")
+    linea.push(0)
+    let inicio: [u8; 104] = [0; 104]
+    inicio[0] = 104
+    let info: [u64; 3] = [0; 3]
+    if Win.crear_proceso(0, mut linea, 0, 0, 0, 0, 0, 0, mut inicio, mut info) != 0 {
+        let _ = Win.cerrar(info[0])
+        let _ = Win.cerrar(info[1])
+    }
+}
+
+fn Burbuja.pulso(mut b: Burbuja, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
+    if b.foto { return }
+    b.pulsos += 1
+    if b.fin != 0 {
+        if b.pulsos > b.fin { cmds.quit() }
+        return
+    }
+    if !(std.sys.Fs.exists(b.marca) ?? false) { b.fin = b.pulsos + DESPEDIDA; return }
+    b.segundos = b.pulsos * PULSO_MS.to_u64() / 1000
+    let v = nucleo.leer_vivo(b.raiz)
+    if v.audio.is_empty() || !b.marca.ends_with("${v.audio}.grabando") { return }
+    let t = if v.firme.is_empty() { v.tentativo.clone() } else if v.tentativo.is_empty() { v.firme.clone() } else { "${v.firme} ${v.tentativo}" }
+    if !t.is_empty() { b.texto = nucleo.cola(t, 165) }
+}
+
+fn c(rgb: u32, a: f32) -> ui.Color { ui.Color.from_rgb(rgb, a) }
+
+fn reloj(s: u64) -> str {
+    let r = s % 60
+    if r < 10 { "${s / 60}:0$r" } else { "${s / 60}:$r" }
+}
+
+fn dibujar(b: Burbuja, mut v: ui.View<Msg>) {
+    let ya = b.fin != 0
+    let acento: u32 = if ya { 0x4DFFB0 } else { 0xFF4FD8 }
+    v.col("raiz", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(8.0) }) { mut v =>
+        let vidrio = v.style(ui.Style {
+            radius: 24.0, corners: .Squircle, clip_children: true, border_w: 1.0, border: .Some(c(0xFFFFFF, 0.34))
+            gradient: .Some(ui.Gradient { from: c(if ya { 0x1D5F5E } else { 0x6A2F86 }, 0.80), to: c(0x16183A, 0.84), vertical: true, rim_alpha: 0.7 })
+        })
+        v.stack("vidrio", ui.Box { style: vidrio }) { mut v =>
+            // Reflejo: la luz pega arriba y se apaga hacia abajo.
+            v.col("reflejo", ui.Box { pad: ui.Insets { left: 5.0, top: 3.0, right: 5.0, bottom: 0.0 } }) { mut v =>
+                v.rect("brillo", ui.Box { h: .Fixed { pt: 30.0 }, style: v.style(ui.Style {
+                    radii: .Some(ui.CornerRadii { tl: 20.0, tr: 20.0, br: 14.0, bl: 14.0 })
+                    gradient: .Some(ui.Gradient { from: c(0xFFFFFF, 0.20), to: c(0xFFFFFF, 0.0), vertical: true })
+                }) })
+            }
+            v.col("dentro", ui.Box { gap: 6.0, pad: ui.Insets.xy(20.0, 13.0) }) { mut v =>
+                v.row("alto", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    let encendido = ya || b.pulsos / 5 % 2 == 0
+                    v.rect("p", ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: v.style(ui.Style { corners: .Circle, bg: .Some(c(acento, if encendido { 1.0 } else { 0.35 })) }) })
+                    let chica = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), color: .Some(c(0xFFFFFF, 0.82)) })
+                    v.text("n", if ya { "Guardado en ${b.nota}" } else { b.nota.clone() }, chica)
+                    v.space()
+                    v.text("s", reloj(b.segundos), chica)
+                }
+                let hay = !b.texto.is_empty()
+                v.text_box("t", if hay { b.texto.clone() } else { "Te escucho…" }, .Fill, .Hug, v.style(ui.Style {
+                    font: ui.Font { line_height: 24.0, ..ui.Font.sized(17.0, ui.FACE_MEDIUM) }, color: .Some(c(0xFFFFFF, if hay { 0.98 } else { 0.6 }))
+                }))
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, Win } {
+        let raiz = nucleo.raiz()
+        let args = std.os.args()
+        // `--captura archivo.png`: dibuja un ejemplo sin abrir ventana.
+        let foto = if args.len() >= 2 && args[0] == "--captura" { args[1].clone() } else { "" }
+        let b = Burbuja { raiz, foto: !foto.is_empty() }
+        if b.foto {
+            b.nota = "Pruebas del juego"
+            b.segundos = 14
+            b.texto = "El radar se ve muy chico en el teléfono, hay que hacerlo más grande. Y cuando cambio de cámara se queda la mira anterior"
+        } else {
+            let p = nucleo.en_curso(b.raiz)
+            if move p is .Some(g) {
+                b.marca = "${b.raiz}/${g.audio}.grabando"
+                b.nota = g.nota.clone()
+            } else { return 0 }
+            seguir_voz()
+        }
+        let r = if b.foto { ui.app.Runner.open_headless<Ventana, Msg>() } else { ui.app.Runner.open<Ventana, Msg>() }
+        defer r.close()
+        let origen: Option<ui.app.Point> = .None
+        let cuadros: u64 = 0
+        while r.next(
+            mut b,
+            { b, mut s =>
+                s.window_with(Ventana {}, "Notas de voz · burbuja", ui.app.WindowSpec {
+                    kind: .OverlayHud { size: ui.Size { w: ANCHO, h: ALTO }, origin: origen, ignores_mouse: true, level: .ScreenSaver, close: .Close }
+                })
+                let _ = b
+                s.every("pulso", std.time.millis(PULSO_MS), .Pulso)
+            },
+            { _id, b, mut v => dibujar(b, mut v) },
+            { mut b, move m, mut cmds => match move m { .Pulso => b.pulso(mut cmds) } },
+        ) {
+            cuadros += 1
+            if origen is .None && !b.foto {
+                let nada = std.simd.f32x4.splat(0.0)
+                let d: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics { frame: nada, visible: nada, safe_insets: nada, aux_top_left_w: 0.0, aux_top_right_w: 0.0, scale: 1.0, flags: 0 }]
+                if ui.WindowHost.display_at_pointer(r.window_handle(Ventana {}), mut d) == 1 {
+                    let z = d[0].visible
+                    origen = .Some(ui.app.Point { x: std.simd.f32x4.lane(z, 0) + (std.simd.f32x4.lane(z, 2) - ANCHO) / 2.0, y: std.simd.f32x4.lane(z, 1) + std.simd.f32x4.lane(z, 3) - ALTO - 28.0 })
+                }
+            }
+            if b.foto && cuadros > 8 {
+                return if ui.WindowHost.screenshot(r.window_handle(Ventana {}), foto) == 1 { 0 } else { 3 }
+            }
+        }
+        0
+    }
+}

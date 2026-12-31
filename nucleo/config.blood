@@ -27,6 +27,8 @@ pub struct Config {
     /// Tope de una grabación, en segundos.
     pub max_segundos: u32 = 300
     pub pitidos: bool = true
+    /// Muestra una burbuja con el texto encima de Windows mientras grabas.
+    pub burbuja: bool = true
 }
 
 @derive(std.Json)

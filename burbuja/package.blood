@@ -1,0 +1,17 @@
+/// `notas-voz-burbuja.exe`: el texto en vivo sobre Windows. Se abre al empezar a grabar y se cierra sola.
+Package {
+    name: "burbuja"
+    version: "1.0.0"
+    entry: "burbuja.main"
+    deps: [
+        Dep { name: "nucleo" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["CreateProcessA", "CloseHandle", "GetModuleFileNameA"]
+        windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+    }
+    windows: Windows { product: "Notas de voz", description: "Notas de voz: burbuja" }
+}

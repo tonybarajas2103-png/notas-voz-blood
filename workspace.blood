@@ -1,4 +1,4 @@
 Workspace {
-    members: ["nucleo", "residente", "transcriptor", "panel"]
+    members: ["nucleo", "residente", "transcriptor", "panel", "burbuja"]
     toolchain: "0.0.28"
 }

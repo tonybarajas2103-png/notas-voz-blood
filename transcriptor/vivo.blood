@@ -1,0 +1,98 @@
+/// `--vivo`: sigue el WAV mientras el residente lo escribe y va publicando el texto. Se cierra solo al acabar.
+namespace transcriptor
+
+extern service AsrVivo {
+    fn abrir(m: u64, idioma: std.ffi.CStr, reloj: u64, beam: u32, ligero: i32, mut err: [u8]) -> u64 = "tinyasr_session_new"
+    fn contexto(s: u64, titulo: std.ffi.CStr, desc: u64, pie: u64, fuerza: f32) = "tinyasr_session_set_context"
+    fn dar(s: u64, pcm: [f32]) -> Option<std.ffi.CStr> = "tinyasr_session_push"
+    fn cerrar(s: u64) = "tinyasr_session_free"
+}
+
+@derive(std.Json)
+struct Evento {
+    type: str = ""
+    words: Vec<Palabra> = []
+    open: Vec<Palabra> = []
+    tail: Vec<Palabra> = []
+}
+
+fn juntar(mut t: str, ps: Vec<Palabra>) {
+    for p in ps {
+        let w = p.text.replace("\n", " ").trim()
+        if w.is_empty() { continue }
+        if !t.is_empty() { t.push(" ") }
+        t.push(w)
+    }
+}
+
+/// Aplica los eventos del modelo. Regresa si cambió algo.
+fn aplicar(mut v: nucleo.Vivo, json: str) -> bool {
+    let evs: Vec<Evento> = std.json.decode<Vec<Evento>>(json) ?? []
+    let cambio = false
+    for e in evs {
+        if e.type == "commit" { juntar(mut v.firme, e.words); cambio = true }
+        else if e.type == "replace" { v.firme = ""; juntar(mut v.firme, e.words); cambio = true }
+        else if e.type == "partial" {
+            v.tentativo = ""
+            juntar(mut v.tentativo, e.open)
+            juntar(mut v.tentativo, e.tail)
+            cambio = true
+        }
+    }
+    cambio
+}
+
+const VUELTA_MS: i64 = 120
+/// Sin audio nuevo por este tiempo, el residente ya no está: no se queda esperando para siempre.
+const VUELTAS_MUERTO: u32 = 50
+
+fn seguir(raiz: str) needs { Asr, AsrVivo, Yo, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError, Fallo } {
+    if nucleo.en_curso(raiz) is .Some(p) {
+        let cfg = nucleo.leer_config(raiz)
+        let motor = abrir_motor(carpeta_modelos(), cfg.idioma)?
+        defer Asr.soltar(motor.m)
+        Asr.hilos(motor.m, 2)
+        let err: [u8; 512] = [0; 512]
+        let s = provide { std.mem.Arena } {
+            let lang = std.ffi.CStr.from_str(cfg.idioma) catch { std.Malformed { .. } => fail Fallo { motivo: "idioma inválido" } }
+            let s = AsrVivo.abrir(motor.m, lang, 0, 0, 1, mut err)
+            if s != 0 && !cfg.vocabulario.trim().is_empty() {
+                if (try std.ffi.CStr.from_str(cfg.vocabulario)) is .Ok(voc) { AsrVivo.contexto(s, voc, 0, 0, cfg.fuerza_vocabulario.to_f32()) }
+            }
+            s
+        }
+        if s == 0 { fail Fallo { motivo: hasta_nul(err) } }
+        defer AsrVivo.cerrar(s)
+        let marca = "$raiz/${p.audio}.grabando"
+        let fd = std.sys.Fs.open("$raiz/${p.audio}", .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let v = nucleo.Vivo { audio: p.audio.clone(), nota: p.nota.clone() }
+        std.sys.Fs.write_atomic(nucleo.ruta_vivo(raiz), std.json.encode(v))?
+        defer { std.sys.Fs.remove(nucleo.ruta_vivo(raiz)) catch { std.sys.IoError { .. } => () } }
+        let pos = nucleo.CABECERA
+        let quieto: u32 = 0
+        while quieto < VUELTAS_MUERTO && (std.sys.Fs.exists(marca) ?? false) {
+            let b = std.bytes.Bytes.new()
+            let n = std.sys.Fs.read_at(fd, pos, 64000, mut b)? & ~1
+            if n == 0 { quieto += 1; std.time.sleep(std.time.millis(VUELTA_MS)); continue }
+            quieto = 0
+            pos += n
+            let pcm = nucleo.a_muestras(b.view_of()[0..n])
+            if AsrVivo.dar(s, pcm.view_of()) is .Some(c) {
+                if aplicar(mut v, c.to_str() ?? "[]") {
+                    std.sys.Fs.write_atomic(nucleo.ruta_vivo(raiz), std.json.encode(v)) catch { std.sys.IoError { .. } => () }
+                }
+            }
+            if n < 64000 { std.time.sleep(std.time.millis(VUELTA_MS)) }
+        }
+    }
+}
+
+/// Uno a la vez. Si otro ya está siguiendo la grabación, este sobra.
+fn vivo(raiz: str) needs { Asr, AsrVivo, Yo, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError, Fallo } {
+    let libre = std.sys.Fs.try_lock_path("$raiz/.siguiendo")?
+    if move libre is .Some(candado) {
+        defer (move candado).release()
+        seguir(raiz)?
+    }
+}

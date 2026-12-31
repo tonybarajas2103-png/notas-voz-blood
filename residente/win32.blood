@@ -1,4 +1,4 @@
-/// Lo mínimo de Win32 que hace falta para la tecla, el micrófono y arrancar los otros dos programas.
+/// Lo mínimo de Win32 que hace falta para la tecla, el micrófono y arrancar los demás programas.
 namespace residente
 
 @repr(C) @derive(Copy)

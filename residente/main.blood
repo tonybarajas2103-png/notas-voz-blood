@@ -74,7 +74,7 @@ fn App.abrir_mic(mut a: App) -> bool needs { Win, std.Unsafe } {
     Win.mic_empezar(h) == 0
 }
 
-fn App.empezar(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock } {
+fn App.empezar(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, std.sys.Env } {
     let listo = try {
         a.nota = nucleo.nota_activa(a.raiz, nucleo.ahora("Notas %Y-%m-%d"))?
         let sello = nucleo.ahora("%Y%m%d-%H%M%S")
@@ -107,6 +107,7 @@ fn App.empezar(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock } 
     a.reloj_tope = Win.poner_reloj(0, 0, a.cfg.max_segundos * 1000, 0)
     a.marcar("grabando")
     a.decir("grabando en '${a.nota}'")
+    if a.cfg.burbuja { a.lanzar("notas-voz-burbuja.exe") }
     if a.cfg.pitidos { let _ = Win.pitar(1200, 120) }
 }
 
