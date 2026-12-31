@@ -42,9 +42,9 @@ fn aplicar(mut v: nucleo.Vivo, json: str) -> bool {
     cambio
 }
 
-const VUELTA_MS: i64 = 120
+const VUELTA_MS: i64 = 100
 /// Sin audio nuevo por este tiempo, el residente ya no está: no se queda esperando para siempre.
-const VUELTAS_MUERTO: u32 = 50
+const VUELTAS_MUERTO: u32 = 60
 
 fn seguir(raiz: str) needs { Asr, AsrVivo, Yo, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError, Fallo } {
     if nucleo.en_curso(raiz) is .Some(p) {
@@ -71,16 +71,38 @@ fn seguir(raiz: str) needs { Asr, AsrVivo, Yo, std.sys.Fs, std.sys.Clock, std.sy
         defer { std.sys.Fs.remove(nucleo.ruta_vivo(raiz)) catch { std.sys.IoError { .. } => () } }
         let pos = nucleo.CABECERA
         let quieto: u32 = 0
+        let b = std.bytes.Bytes.with_capacity(64000)
+        let ultimo_json = std.json.encode(v)
+        let pico_suave: f32 = 0.0
         while quieto < VUELTAS_MUERTO && (std.sys.Fs.exists(marca) ?? false) {
-            let b = std.bytes.Bytes.new()
+            b.clear()
             let n = std.sys.Fs.read_at(fd, pos, 64000, mut b)? & ~1
             if n == 0 { quieto += 1; std.time.sleep(std.time.millis(VUELTA_MS)); continue }
             quieto = 0
             pos += n
             let pcm = nucleo.a_muestras(b.view_of()[0..n])
+            // Realce suave en vivo si la voz entra muy bajita (sin amplificar silencio puro).
+            let pico: f32 = 0.0
+            for i in 0..pcm.len() {
+                let x = pcm[i]
+                let a = if x < 0.0 { -x } else { x }
+                if a > pico { pico = a }
+            }
+            if pico > pico_suave { pico_suave = pico } else { pico_suave = pico_suave * 0.94 + pico * 0.06 }
+            if pico_suave >= 0.015 && pico_suave < 0.35 {
+                let g = std.num.min(0.55 / pico_suave, 3.5)
+                for i in 0..pcm.len() {
+                    let s = pcm[i] * g
+                    pcm[i] = if s > 0.98 { 0.98 } else if s < -0.98 { -0.98 } else { s }
+                }
+            }
             if AsrVivo.dar(s, pcm.view_of()) is .Some(c) {
                 if aplicar(mut v, c.to_str() ?? "[]") {
-                    std.sys.Fs.write_atomic(nucleo.ruta_vivo(raiz), std.json.encode(v)) catch { std.sys.IoError { .. } => () }
+                    let nuevo = std.json.encode(v)
+                    if nuevo != ultimo_json {
+                        ultimo_json = nuevo.clone()
+                        std.sys.Fs.write_atomic(nucleo.ruta_vivo(raiz), nuevo) catch { std.sys.IoError { .. } => () }
+                    }
                 }
             }
             if n < 64000 { std.time.sleep(std.time.millis(VUELTA_MS)) }

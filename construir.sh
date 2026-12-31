@@ -6,6 +6,6 @@ cd "$(dirname "$0")"
 D=${DESTINO:-dist}
 for p in "$@"; do
   case $p in residente) s=$D/notas-voz.exe;; *) s=$D/notas-voz-$p.exe;; esac
-  blood build "$p.main" -o "$s" &
+  blood build --release --opt 3 "$p.main" -o "$s" &
 done
 wait

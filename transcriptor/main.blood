@@ -119,6 +119,7 @@ fn atender(motor: Motor, raiz: str, cfg: nucleo.Config, ruta: str)
         std.sys.Fs.write_atomic(ruta, std.json.encode(otra))?
         try {
             let pcm = nucleo.muestras(std.sys.Fs.read(wav)?.view_of())?
+            nucleo.normalizar_suave(mut pcm)
             transcribir(motor, pcm, cfg.idioma, cfg.vocabulario, cfg.fuerza_vocabulario)?
         } catch {
             Fallo { motivo } => { nucleo.anotar(raiz, "error transcribiendo $wav: $motivo"); SIN_TEXTO }
@@ -146,7 +147,9 @@ fn todo(raiz: str) needs { Asr, Yo, std.sys.Fs, std.sys.Clock, std.sys.Env } fai
     loop {
         let lista = pendientes(raiz)
         if lista.is_empty() { break }
-        for r in lista { atender(motor, raiz, cfg, r)? }
+        let actual = nucleo.leer_config(raiz)
+        let usar = if actual.idioma == cfg.idioma { actual } else { cfg }
+        for r in lista { atender(motor, raiz, usar, r)? }
     }
 }
 

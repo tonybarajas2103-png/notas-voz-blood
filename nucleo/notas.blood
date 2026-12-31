@@ -88,6 +88,22 @@ pub fn leer_nota(raiz: str, nota: str) -> Vec<Entrada> needs { std.sys.Fs } {
     leer_entradas_de(std.sys.Fs.read_text(ruta_nota(raiz, nota)) ?? "")
 }
 
+/// Cuenta los apuntes de una nota sin construir la lista completa.
+pub fn contar_entradas_de(t: str) -> u64 {
+    let n: u64 = 0
+    let pos: u64 = 0
+    while pos < t.len() {
+        let fin = fin_de_linea(t, pos)
+        if hora_valida(t[pos..fin]) { n += 1 }
+        pos = if fin < t.len() { fin + 1 } else { fin }
+    }
+    n
+}
+
+pub fn contar_nota(raiz: str, nota: str) -> u64 needs { std.sys.Fs } {
+    contar_entradas_de(std.sys.Fs.read_text(ruta_nota(raiz, nota)) ?? "")
+}
+
 pub struct NotaInfo { pub nombre: str, pub modificada: i64, pub largo: u64 }
 
 /// Notas de la carpeta, la más reciente primero.

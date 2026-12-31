@@ -51,3 +51,20 @@ pub fn muestras(b: [u8]) -> Vec<f32> fails { WavInvalido } {
     }
     fail WavInvalido { motivo: 4 }
 }
+
+/// Realce suave en memoria para voces bajitas o micrófonos con poca ganancia.
+/// Respeta el silencio puro (no amplifica ruido de fondo vacío) y no recorta voces normales.
+pub fn normalizar_suave(mut pcm: Vec<f32>) {
+    let pico: f32 = 0.0
+    for i in 0..pcm.len() {
+        let v = pcm[i]
+        let a = if v < 0.0 { -v } else { v }
+        if a > pico { pico = a }
+    }
+    if pico < 0.012 || pico >= 0.45 { return }
+    let g = std.num.min(0.60 / pico, 4.0)
+    for i in 0..pcm.len() {
+        let s = pcm[i] * g
+        pcm[i] = if s > 0.98 { 0.98 } else if s < -0.98 { -0.98 } else { s }
+    }
+}

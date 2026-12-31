@@ -8,5 +8,20 @@ test "wav de ida y vuelta, y recuperado sin cabecera completa" {
     let roto = cabecera_wav(0)
     roto.push_u16_le(16384)
     assert muestras(roto.view_of())?.len() == 1
-    assert (try muestras("no es audio de verdad"))  is .Err(_)
+    assert (try muestras("no es audio de verdad")) is .Err(_)
+}
+
+test "normalización suave levanta voz bajita y respeta silencio y voz fuerte" {
+    let silencio: Vec<f32> = [0.002, -0.003, 0.001]
+    normalizar_suave(mut silencio)
+    assert silencio[0] == 0.002
+
+    let fuerte: Vec<f32> = [0.6, -0.5]
+    normalizar_suave(mut fuerte)
+    assert fuerte[0] == 0.6
+
+    let bajito: Vec<f32> = [0.1, -0.05]
+    normalizar_suave(mut bajito)
+    assert bajito[0] > 0.39 && bajito[0] < 0.41
+    assert bajito[1] < -0.19 && bajito[1] > -0.21
 }

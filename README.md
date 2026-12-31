@@ -26,9 +26,9 @@ Un juego en pantalla completa *exclusiva* la tapa; en ventana sin bordes sí se 
 
 ### El panel
 
-- A la izquierda están las notas. El punto cian marca la activa, que es donde caen las grabaciones.
+- A la izquierda están las notas con su contador de apuntes. El punto cian marca la activa, que es donde caen las grabaciones.
 - **Crear** hace una nota nueva y la deja activa. **Grabar en esta** activa la que estás viendo.
-- **Borrar** quita un apunte. **Borrar nota** pide un segundo clic. Nada se destruye: texto y audio pasan a la carpeta `.borradas`.
+- Cada apunte tiene acciones rápidas: **Audio** (abre el `.wav`), **Copiar** (y **Copiar todo** arriba de la nota) y **Borrar**. **Borrar nota** pide un segundo clic. Nada se destruye: texto y audio pasan a la carpeta `.borradas`.
 - **Carpeta** abre los archivos.
 
 ![Ajustes](docs/img/ajustes.png)

@@ -19,6 +19,7 @@ struct App {
     teclas: nucleo.EstadoTeclas = nucleo.EstadoTeclas {}
     mic: u64 = 0
     memoria: u64 = 0
+    buf: Vec<u8> = []
     archivo: Option<std.os.Fd> = .None
     audio: str = ""
     nota: str = ""
@@ -71,6 +72,9 @@ fn App.abrir_mic(mut a: App) -> bool needs { Win, std.Unsafe } {
         let _ = Win.mic_preparar(h, cab, TAM_CAB.to_u32())
         let _ = Win.mic_dar(h, cab, TAM_CAB.to_u32())
     }
+    a.buf = Vec.with_capacity(BYTES_TROZO)
+    // El pitido suena antes de arrancar la captura para que no se cuele en el inicio del audio.
+    if a.cfg.pitidos { let _ = Win.pitar(1180, 90) }
     Win.mic_empezar(h) == 0
 }
 
@@ -108,7 +112,6 @@ fn App.empezar(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, s
     a.marcar("grabando")
     a.decir("grabando en '${a.nota}'")
     if a.cfg.burbuja { a.lanzar("notas-voz-burbuja.exe") }
-    if a.cfg.pitidos { let _ = Win.pitar(1200, 120) }
 }
 
 fn App.error(a: App) needs { Win } {
@@ -125,10 +128,10 @@ fn App.trozo(mut a: App, cab: u64, seguir: bool) needs { Win, std.Unsafe, std.sy
     let datos = std.ffi.Ptr.from_raw<u64>(cab).read()
     let n = std.ffi.Ptr.from_raw<u32>(cab + 12).read().to_u64()
     if n > 0 && n <= BYTES_TROZO {
-        let b: Vec<u8> = Vec.with_capacity(n)
+        a.buf.clear()
         let p = std.ffi.Ptr.from_raw<u8>(datos)
-        for i in 0..n { b.push(p.read_at(i)) }
-        try { a.escribir(b.view_of())?; a.escritos += n } catch {
+        for i in 0..n { a.buf.push(p.read_at(i)) }
+        try { a.escribir(a.buf.view_of())?; a.escritos += n } catch {
             std.sys.IoError { .. } => a.decir("no se pudo escribir un trozo de audio (¿disco lleno?)")
         }
     }
@@ -147,6 +150,7 @@ fn App.cerrar_mic(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock
         a.mic = 0
     }
     if a.memoria != 0 { let _ = Win.devolver(a.memoria); a.memoria = 0 }
+    a.buf = []
 }
 
 fn App.cerrar_archivo(mut a: App) needs { std.sys.Fs } {
@@ -243,7 +247,8 @@ fn rescatar_pendientes(raiz: str) -> bool needs { std.sys.Fs } {
             if f.name.ends_with(".pendiente") { hay = true }
             if f.name.ends_with(".grabando") {
                 let de = "$raiz/audios/${n.name}/${f.name}"
-                std.sys.Fs.rename(de, de.replace(".grabando", ".pendiente")) catch { std.sys.IoError { .. } => { continue } }
+                let destino = "${de[0..(de.len() - 9)]}.pendiente"
+                std.sys.Fs.rename(de, destino) catch { std.sys.IoError { .. } => { continue } }
                 hay = true
             }
         }
@@ -290,6 +295,8 @@ fn escuchar() -> u8 needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, std.sys.
     a.soltar_teclas()
     a.decir("cerrado")
     a.cerrar_archivo()
+    std.sys.Fs.remove(nucleo.ruta_vivo(a.raiz)) catch { std.sys.IoError { .. } => () }
+    // `a.archivo` es lineal (`Fd`): hay que consumirlo explícitamente al salir.
     if move a.archivo is .Some(v) { std.sys.Fs.close_quiet(move v) }
     0
 }

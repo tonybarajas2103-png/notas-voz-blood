@@ -1,10 +1,10 @@
-/// Cómo se ve cada pantalla.
+/// Cómo se ve cada pantalla del panel.
 namespace panel
 
 fn dibujar(p: Panel, mut v: ui.View<Msg>) {
-    v.stack("todo", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ca(0x09070F, if p.traslucido { 0.0 } else { 1.0 })), clip_children: true }) }) { mut v =>
+    v.stack("todo", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ca(0x08060E, if p.traslucido { 0.0 } else { 1.0 })), clip_children: true }) }) { mut v =>
         if !p.fondo.is_none() { v.image("fondo", ui.Size { w: p.ancho, h: p.alto }, p.fondo) }
-        v.col("raiz", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets.all(22.0) }) { mut v =>
+        v.col("raiz", ui.Box { h: .Fill, gap: 15.0, pad: ui.Insets.all(22.0) }) { mut v =>
             if p.captura is .None { v.key(.Escape, ui.Mods {}, .Cerrar) }
             encabezado(p, mut v)
             if p.ajustes { ajustes(p, mut v) } else { cuerpo(p, mut v); pie(p, mut v) }
@@ -22,40 +22,59 @@ fn encabezado(p: Panel, mut v: ui.View<Msg>) {
                 boton_linea(mut v, "volver", "Volver", LILA, .Ajustes(false))
             } else {
                 boton_linea(mut v, "ajustes", "Ajustes", LILA, .Ajustes(true))
-                if !p.prendido { boton_neon(mut v, "prender", "Encender", .Fixed { pt: 124.0 }, VIOLETA, 0xC01F5A, .Encender) }
-                else if p.grabando { boton_neon(mut v, "parar", "Detener", .Fixed { pt: 124.0 }, 0xFF2B4A, 0xA3102E, .Grabar) }
-                else { boton_neon(mut v, "grabar", "Grabar", .Fixed { pt: 124.0 }, VIOLETA, 0xC01F5A, .Grabar) }
+                if !p.prendido { boton_neon(mut v, "prender", "Encender", .Fixed { pt: 124.0 }, VIOLETA, 0xC4205E, .Encender) }
+                else if p.grabando { boton_neon(mut v, "parar", "Detener", .Fixed { pt: 124.0 }, 0xFF2E52, 0xA81131, .Grabar) }
+                else { boton_neon(mut v, "grabar", "Grabar", .Fixed { pt: 124.0 }, VIOLETA, 0xC4205E, .Grabar) }
             }
         }
-        // Línea neón bajo el título.
+        // Haz neón bajo el título: destello sutil cian → lila → violeta → rojo neón difuminado.
         v.row("linea", ui.Box { h: .Fixed { pt: 2.0 } }) { mut v =>
-            v.rect("a", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(LILA), to: c(VIOLETA) }) }) })
-            v.rect("b", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(VIOLETA), to: ca(ENCENDIDO, 0.0) }) }) })
+            v.rect("a", ui.Box { w: .Fixed { pt: 92.0 }, h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(CIAN), to: c(LILA) }) }) })
+            v.rect("b", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(LILA), to: c(VIOLETA) }) }) })
+            v.rect("c", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(VIOLETA), to: ca(ENCENDIDO, 0.55) }) }) })
+            v.rect("d", ui.Box { h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ca(ENCENDIDO, 0.55), to: ca(ENCENDIDO, 0.0) }) }) })
         }
     }
 }
 
 fn pastilla(p: Panel, mut v: ui.View<Msg>) {
     let (texto, color) = if !p.prendido { ("Apagado", TENUE) } else if p.grabando { ("Grabando", ENCENDIDO) } else { ("Listo", VERDE) }
-    let st = v.style(ui.Style { corners: .Capsule, pad: ui.Insets.xy(11.0, 5.0), bg: .Some(ca(color, 0.20)), border_w: 2.0, border: .Some(c(NEGRO)) })
-    v.row("estado", ui.Box { w: .Hug, gap: 7.0, align: .Center, style: st }) { mut v =>
-        v.rect("punto", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { corners: .Circle, bg: .Some(c(color)) }) })
-        v.text("t", texto, v.style(letra(12.0, ui.FACE_SEMIBOLD, color)))
+    let st = v.style(ui.Style {
+        corners: .Capsule, pad: ui.Insets { left: 8.0, top: 4.0, right: 12.0, bottom: 4.0 }
+        bg: .Some(ca(color, 0.18)), border_w: 1.8, border: .Some(c(NEGRO))
+    })
+    let pulso_on = !p.grabando || p.vueltas % 2 == 0
+    v.row("estado", ui.Box { w: .Hug, gap: 6.0, align: .Center, style: st }) { mut v =>
+        punto_luz(mut v, "punto", color, pulso_on && p.prendido, 7.5)
+        v.text("t", texto, v.style(letra(12.0, ui.FACE_SEMIBOLD, claro(color))))
     }
 }
 
 fn cuerpo(p: Panel, mut v: ui.View<Msg>) {
     v.row("cuerpo", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
         let pl = placa(mut v)
-        marco(mut v, "lista", .Fixed { pt: 230.0 }, .Fill, 20.0) { mut v => v.col("d", ui.Box { h: .Fill, style: pl }) { mut v =>
-            v.scroll("s", ui.Box { h: .Fill, gap: 4.0, pad: ui.Insets.all(10.0) }) { mut v =>
+        marco(mut v, "lista", .Fixed { pt: 236.0 }, .Fill, 20.0) { mut v => v.col("d", ui.Box { h: .Fill, style: pl }) { mut v =>
+            v.row("tit_lista", ui.Box { pad: ui.Insets { left: 16.0, top: 13.0, right: 14.0, bottom: 8.0 }, align: .Center }) { mut v =>
+                v.text("lbl", "NOTAS", v.style(ui.Style {
+                    font: ui.Font { letter_spacing: 1.2, ..ui.Font.sized(10.5, ui.FACE_BOLD) }
+                    color: .Some(c(TENUE))
+                }))
+                v.space()
+                v.text("cnt", "${p.notas.len()}", v.style(letra_tabular(11.0, ui.FACE_SEMIBOLD, SUTIL)))
+            }
+            separador(mut v, "sep_lista")
+            let sc = v.style(ui.Style { overscroll: .Stretch, scroll_fade_top: 12u8 })
+            v.scroll("s", ui.Box { h: .Fill, gap: 4.0, pad: ui.Insets.all(10.0), style: sc }) { mut v =>
                 for i in 0..p.notas.len() { renglon_nota(p, i, mut v) }
             }
         } }
         marco(mut v, "apuntes", .Fill, .Fill, 20.0) { mut v => v.col("d", ui.Box { h: .Fill, style: pl }) { mut v =>
+            cabecera_nota(p, mut v)
+            separador(mut v, "sep_nota")
             if p.grabando { en_vivo(p, mut v) }
             if p.entradas.is_empty() { if !p.grabando { vacio(p, mut v) } } else {
-                v.scroll("s", ui.Box { h: .Fill, gap: 10.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                let sc = v.style(ui.Style { overscroll: .Stretch, scroll_fade_top: 14u8 })
+                v.scroll("s", ui.Box { h: .Fill, gap: 10.0, pad: ui.Insets.all(14.0), style: sc }) { mut v =>
                     for i in 0..p.entradas.len() { apunte(p, i, mut v) }
                 }
             }
@@ -63,21 +82,68 @@ fn cuerpo(p: Panel, mut v: ui.View<Msg>) {
     }
 }
 
+fn cabecera_nota(p: Panel, mut v: ui.View<Msg>) {
+    let n = p.entradas.len()
+    let resumen = if n == 0 { "Sin apuntes" } else if n == 1 { "1 apunte" } else { "$n apuntes" }
+    let es_activa = p.sel == p.activa && !p.sel.is_empty()
+    let copio_todo = p.copiado_id == "__todo__"
+    v.row("cab_nota", ui.Box { pad: ui.Insets { left: 16.0, top: 11.0, right: 14.0, bottom: 10.0 }, gap: 10.0, align: .Center }) { mut v =>
+        v.text("sel", if p.sel.is_empty() { "Notas" } else { p.sel.clone() }, v.style(letra(14.5, ui.FACE_SEMIBOLD, TINTA)))
+        if es_activa {
+            let tag = v.style(ui.Style {
+                corners: .Capsule, pad: ui.Insets.xy(8.0, 2.5)
+                bg: .Some(ca(LILA, 0.20)), border_w: 1.0, border: .Some(ca(LILA, 0.42))
+            })
+            v.row("tag", ui.Box { w: .Hug, align: .Center, style: tag }) { mut v =>
+                v.text("t", "Activa", v.style(letra(10.5, ui.FACE_SEMIBOLD, claro(LILA))))
+            }
+        }
+        v.text("res", resumen, v.style(letra_tabular(12.0, ui.FACE_REGULAR, SUTIL)))
+        v.space()
+        if n > 0 {
+            boton_chico(mut v, "copiar_todo", if copio_todo { "Copiado ✓" } else { "Copiar todo" }, if copio_todo { VERDE } else { CIAN }, copio_todo, .CopiarTodo)
+        }
+    }
+}
+
 /// Lo que se va entendiendo mientras hablas; lo definitivo entra a la lista al terminar.
 fn en_vivo(p: Panel, mut v: ui.View<Msg>) {
-    v.col("envivo", ui.Box { pad: ui.Insets { left: 14.0, top: 14.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+    v.col("envivo", ui.Box { pad: ui.Insets { left: 14.0, top: 12.0, right: 14.0, bottom: 2.0 } }) { mut v =>
         let st = v.style(ui.Style {
             pad: ui.Insets.xy(16.0, 12.0)
-            gradient: .Some(ui.Gradient { from: ca(ENCENDIDO, 0.20), to: ca(VIOLETA, 0.16) })
+            gradient: .Some(ui.Gradient { from: ca(ENCENDIDO, 0.24), to: ca(VIOLETA, 0.18) })
         })
-        marco(mut v, "caja", .Fill, .Hug, 16.0) { mut v => v.col("d", ui.Box { gap: 5.0, style: st }) { mut v =>
-            v.text("a", if p.vivo.nota.is_empty() { "Grabando" } else { "Grabando en ${p.vivo.nota}" }, v.style(letra(12.5, ui.FACE_SEMIBOLD, claro(ENCENDIDO))))
+        marco_tarjeta(mut v, "caja", 16.0) { mut v => v.col("d", ui.Box { gap: 7.0, style: st }) { mut v =>
+            v.row("alto", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                punto_luz(mut v, "p", ENCENDIDO, p.vueltas % 2 == 0, 7.0)
+                v.text("a", if p.vivo.nota.is_empty() { "Grabando" } else { "Grabando en ${p.vivo.nota}" }, v.style(letra(12.5, ui.FACE_SEMIBOLD, claro(ENCENDIDO))))
+                v.space()
+                let reloj_caja = v.style(ui.Style {
+                    corners: .Capsule, pad: ui.Insets.xy(8.5, 2.5)
+                    bg: .Some(ca(0x04020A, 0.50)), border_w: 1.0, border: .Some(ca(0xFFFFFF, 0.12))
+                })
+                v.row("reloj", ui.Box { w: .Hug, align: .Center, style: reloj_caja }) { mut v =>
+                    v.text("s", reloj(p.segundos), v.style(letra_tabular(11.5, ui.FACE_SEMIBOLD, TINTA)))
+                }
+            }
             let firme = p.vivo.firme.clone()
-            let todo = if p.vivo.tentativo.is_empty() { firme } else if firme.is_empty() { p.vivo.tentativo.clone() } else { "$firme ${p.vivo.tentativo}" }
-            let hay = !todo.is_empty()
-            v.text_box("t", if hay { nucleo.cola(todo, 420) } else { "Te escucho…" }, .Fill, .Hug, v.style(ui.Style {
-                font: ui.Font { line_height: 21.0, ..ui.Font.sized(14.5, ui.FACE_MEDIUM) }, color: .Some(c(if hay { TINTA } else { TENUE }))
-            }))
+            let tent = p.vivo.tentativo.clone()
+            if firme.is_empty() && tent.is_empty() {
+                v.text_box("t", "Te escucho…", .Fill, .Hug, v.style(ui.Style {
+                    font: ui.Font { line_height: 21.0, ..ui.Font.sized(14.5, ui.FACE_MEDIUM) }, color: .Some(c(TENUE))
+                }))
+            } else {
+                if !firme.is_empty() {
+                    v.text_box("tf", nucleo.cola(firme, 320), .Fill, .Hug, v.style(ui.Style {
+                        font: ui.Font { line_height: 21.5, ..ui.Font.sized(14.5, ui.FACE_MEDIUM) }, color: .Some(c(TINTA))
+                    }))
+                }
+                if !tent.is_empty() {
+                    v.text_box("tt", nucleo.cola(tent, 220), .Fill, .Hug, v.style(ui.Style {
+                        font: ui.Font { line_height: 20.5, ..ui.Font.sized(14.0, ui.FACE_REGULAR) }, color: .Some(ca(0xD8C4FF, 0.82))
+                    }))
+                }
+            }
         } }
     }
 }
@@ -86,37 +152,62 @@ fn renglon_nota(p: Panel, i: u64, mut v: ui.View<Msg>) {
     let n = p.notas[i].nombre.clone()
     let elegida = n == p.sel
     let activa = n == p.activa
+    let cuenta: u64 = if i < p.conteos.len() { p.conteos[i] } else { 0 }
     let st = v.style(ui.Style {
-        radius: 13.0, corners: .Squircle, pad: ui.Insets.xy(12.0, 9.0)
-        bg: .Some(if elegida { ca(VIOLETA, 0.36) } else { ca(VIOLETA, 0.0) })
-        hover_bg: .Some(ca(VIOLETA, if elegida { 0.30 } else { 0.12 })), pressed_bg: .Some(ca(VIOLETA, 0.36))
-        border_w: 2.0, border: .Some(if elegida { c(NEGRO) } else { ca(NEGRO, 0.0) })
+        radius: 13.0, corners: .Squircle, pad: ui.Insets { left: 10.0, top: 8.0, right: 11.0, bottom: 8.0 }
+        gradient: if elegida { .Some(ui.Gradient { from: ca(VIOLETA, 0.44), to: ca(0x9E266B, 0.24) }) } else { .None }
+        bg: if elegida { .None } else { .Some(ca(VIOLETA, 0.0)) }
+        hover_bg: .Some(ca(VIOLETA, if elegida { 0.36 } else { 0.14 })), pressed_bg: .Some(ca(VIOLETA, 0.38))
+        border_w: 1.8, border: .Some(if elegida { c(NEGRO) } else { ca(NEGRO, 0.0) })
+        glass_rim: if elegida { .Some(ui.GlassRim { width: 0.6, glow_spread: 2.5, glow: 0.12, prism: 0.14, sheen: 0.45, corner: 0.4, wash: 0.0 }) } else { .None }
     })
-    v.row_ix(i, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
-        let punto = v.style(ui.Style { corners: .Circle, bg: .Some(if activa { c(LILA) } else { ca(TENUE, 0.35) }) })
-        v.rect("p", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: punto })
-        v.text_box("n", n, .Fill, .Hug, v.style(letra(13.5, if activa { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if elegida || activa { TINTA } else { TENUE })))
+    v.row_ix(i, ui.Box { gap: 8.0, align: .Center, style: st }) { mut v =>
+        if activa {
+            punto_luz(mut v, "p", CIAN, true, 6.5)
+        } else {
+            let punto = v.style(ui.Style { corners: .Circle, bg: .Some(ca(TENUE, 0.35)) })
+            v.row("p", ui.Box { w: .Fixed { pt: 12.5 }, h: .Fixed { pt: 12.5 }, align: .Center, justify: .Center }) { mut v =>
+                v.rect("d", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: punto })
+            }
+        }
+        v.text_box("n", n, .Fill, .Hug, v.style(letra(13.5, if activa || elegida { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if elegida || activa { TINTA } else { TENUE })))
+        if cuenta > 0 {
+            let badge = v.style(ui.Style {
+                corners: .Capsule, pad: ui.Insets.xy(7.0, 1.5)
+                bg: .Some(ca(if elegida { 0x05020C } else { 0xFFFFFF }, if elegida { 0.38 } else { 0.07 }))
+            })
+            v.row("cnt", ui.Box { w: .Hug, align: .Center, style: badge }) { mut v =>
+                v.text("c", "$cuenta", v.style(letra_tabular(11.0, ui.FACE_SEMIBOLD, if elegida { TINTA } else { TENUE })))
+            }
+        }
     }
     v.on_click(.Elegir(i))
 }
 
 fn apunte(p: Panel, i: u64, mut v: ui.View<Msg>) {
     let e = p.entradas[i].clone()
+    let copiado = !p.copiado_id.is_empty() && p.copiado_id == e.id
     let st = v.style(ui.Style {
-        pad: ui.Insets { left: 14.0, top: 10.0, right: 10.0, bottom: 12.0 }
-        gradient: .Some(ui.Gradient { from: ca(0xA08CE0, 0.10), to: ca(0xA08CE0, 0.035), vertical: true })
+        pad: ui.Insets { left: 15.0, top: 10.0, right: 11.0, bottom: 13.0 }
+        gradient: .Some(ui.Gradient { from: ca(0xAA94EB, 0.115), to: ca(0x8A74D0, 0.035), vertical: true })
     })
-    marco(mut v, "a$i", .Fill, .Hug, 15.0) { mut v => v.col("d", ui.Box { gap: 4.0, style: st }) { mut v =>
-        v.row("alto", ui.Box { align: .Center }) { mut v =>
-            v.text("h", e.hora, v.style(letra(12.5, ui.FACE_SEMIBOLD, LILA)))
-            v.space()
-            let q = v.style(ui.Style {
-                radius: 8.0, pad: ui.Insets.xy(9.0, 4.0), bg: .Some(ca(ROJO, 0.0)), hover_bg: .Some(ca(ROJO, 0.22)), pressed_bg: .Some(ca(ROJO, 0.36))
-                font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(c(claro(ROJO)))
+    marco_tarjeta(mut v, "a$i", 15.0) { mut v => v.col("d", ui.Box { gap: 6.0, style: st }) { mut v =>
+        v.row("alto", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            let hora_st = v.style(ui.Style {
+                corners: .Capsule, pad: ui.Insets.xy(8.5, 2.5)
+                bg: .Some(ca(VIOLETA, 0.22)), border_w: 1.0, border: .Some(ca(LILA, 0.28))
             })
-            v.button_styled("x", "Borrar", q, .Quitar(i))
+            v.row("hb", ui.Box { w: .Hug, align: .Center, style: hora_st }) { mut v =>
+                v.text("h", e.hora, v.style(letra_tabular(11.5, ui.FACE_SEMIBOLD, claro(LILA))))
+            }
+            v.space()
+            if !e.audio.is_empty() {
+                boton_chico(mut v, "au", "Audio", LILA, false, .AbrirAudio(i))
+            }
+            boton_chico(mut v, "cp", if copiado { "Copiado ✓" } else { "Copiar" }, if copiado { VERDE } else { CIAN }, copiado, .Copiar(i))
+            boton_chico(mut v, "x", "Borrar", ROJO, false, .Quitar(i))
         }
-        v.text_box("t", e.texto, .Fill, .Hug, v.style(ui.Style { font: ui.Font { line_height: 20.0, ..ui.Font.sized(14.0, ui.FACE_REGULAR) }, color: .Some(c(TINTA)) }))
+        v.text_box("t", e.texto, .Fill, .Hug, v.style(ui.Style { font: ui.Font { line_height: 21.0, ..ui.Font.sized(14.0, ui.FACE_REGULAR) }, color: .Some(c(TINTA)) }))
     } }
 }
 
@@ -129,8 +220,9 @@ fn vacio(p: Panel, mut v: ui.View<Msg>) {
 
 fn campo(mut v: ui.View<Msg>, vacio: bool) -> ui.FieldSpec {
     let st = v.style(ui.Style {
-        corners: .Capsule, pad: ui.Insets.xy(16.0, 9.0), bg: .Some(ca(0x9C86D8, 0.13)), border_w: 2.0
-        border: .Some(c(NEGRO)), hover_border: .Some(ca(LILA, 0.6)), pressed_border: .Some(c(LILA)), color: .Some(c(if vacio { TENUE } else { TINTA })), font: ui.Font.sized(13.5, ui.FACE_REGULAR)
+        corners: .Capsule, pad: ui.Insets.xy(16.0, 9.0), bg: .Some(ca(0x9C86D8, 0.14)), border_w: 2.0
+        border: .Some(c(NEGRO)), hover_border: .Some(ca(LILA, 0.70)), pressed_border: .Some(c(LILA))
+        color: .Some(c(if vacio { TENUE } else { TINTA })), font: ui.Font.sized(13.5, ui.FACE_REGULAR)
     })
     ui.FieldSpec { style: st, h: .Fixed { pt: 38.0 } }
 }
@@ -148,26 +240,36 @@ fn pie(p: Panel, mut v: ui.View<Msg>) {
         else if !p.prendido { "La grabadora está apagada: las teclas no responden hasta que la enciendas." }
         else if !p.teclas.microfono { "No se pudo abrir el micrófono. Revisa que esté conectado y permitido en Windows." }
         else if !p.teclas.grabar { "Otra aplicación ya usa ${p.nombre_grabar()}. Cámbiala en Ajustes." }
-        else { "${p.nombre_grabar()} graba en «${p.activa}»     ${p.nombre_panel()} abre este panel     Esc cierra" }
-    let mal = !p.prendido || !p.teclas.microfono || !p.teclas.grabar
-    v.text("ayuda", texto, v.style(letra(12.0, ui.FACE_REGULAR, if mal { ENCENDIDO } else { TENUE })))
+        else { "${p.nombre_grabar()} graba en «${p.activa}»   ·   ${p.nombre_panel()} abre este panel   ·   Esc cierra" }
+    let color_pie = if !p.aviso.is_empty() { if p.aviso_ok { VERDE } else { ENCENDIDO } }
+        else if !p.prendido || !p.teclas.microfono || !p.teclas.grabar { ENCENDIDO }
+        else { TENUE }
+    v.text("ayuda", texto, v.style(letra(12.0, ui.FACE_REGULAR, color_pie)))
 }
 
 fn ajustes(p: Panel, mut v: ui.View<Msg>) {
     let pl = placa(mut v)
     marco(mut v, "ajustes", .Fill, .Fill, 20.0) { mut v => v.col("d", ui.Box { h: .Fill, style: pl }) { mut v =>
-        v.scroll("s", ui.Box { h: .Fill, gap: 18.0, pad: ui.Insets.all(20.0) }) { mut v =>
+        let sc = v.style(ui.Style { overscroll: .Stretch, scroll_fade_top: 12u8 })
+        v.scroll("s", ui.Box { h: .Fill, gap: 15.0, pad: ui.Insets.all(22.0), style: sc }) { mut v =>
             tecla(mut v, "g", "Tecla para grabar", "Una vez empieza, otra vez termina. Funciona dentro de los juegos.", p.nombre_grabar(), p.captura == .Some(.Grabar), .Grabar)
+            separador(mut v, "s1")
             tecla(mut v, "p", "Tecla para abrir el panel", "Puede ser una tecla sola o una combinación.", p.nombre_panel(), p.captura == .Some(.Panel), .Panel)
+            separador(mut v, "s2")
             opcion(mut v, "pit", "Pitidos al grabar", "Uno agudo al empezar y dos graves al guardar.", p.cfg.pitidos, .Pitidos)
+            separador(mut v, "s3")
             opcion(mut v, "bur", "Burbuja mientras hablas", "El texto en vivo, encima de cualquier ventana. No estorba al mouse ni al teclado.", p.cfg.burbuja, .Burbuja)
+            separador(mut v, "s4")
             opcion(mut v, "arr", "Arrancar con Windows", "La grabadora queda lista desde que prendes la PC.", p.arranque, .Arranque)
-            v.col("voc", ui.Box { gap: 7.0 }) { mut v =>
+            separador(mut v, "s5")
+            v.col("voc", ui.Box { gap: 8.0 }) { mut v =>
                 v.text("a", "Palabras propias", v.style(letra(14.5, ui.FACE_SEMIBOLD, TINTA)))
                 v.text("b", "Nombres y términos que el dictado suele escribir mal, separados por comas.", v.style(letra(12.5, ui.FACE_REGULAR, TENUE)))
                 v.field("campo", "Por ejemplo: Phalanx, dogfight, Godot", p.cfg.vocabulario, campo(mut v, p.cfg.vocabulario.is_empty())) { move t => .Vocabulario(move t) }
             }
-            if !p.aviso.is_empty() { v.text("aviso", p.aviso, v.style(letra(13.0, ui.FACE_MEDIUM, ENCENDIDO))) }
+            if !p.aviso.is_empty() {
+                v.text("aviso", p.aviso, v.style(letra(13.0, ui.FACE_MEDIUM, if p.aviso_ok { VERDE } else { ENCENDIDO })))
+            }
         }
     } }
 }
@@ -179,7 +281,7 @@ fn tecla(mut v: ui.View<Msg>, key: str, titulo: str, detalle: str, actual: str, 
             v.text("b", detalle, v.style(letra(12.5, ui.FACE_REGULAR, TENUE)))
         }
         if esperando { boton_neon(mut v, "esp", "Presiona la tecla…", .Fixed { pt: 190.0 }, ENCENDIDO, VIOLETA, .Capturar(cual)) }
-        else { boton_linea(mut v, "cambiar", actual, LILA, .Capturar(cual)) }
+        else { boton_linea_min(mut v, "cambiar", actual, LILA, 64.0, .Capturar(cual)) }
     }
 }
 

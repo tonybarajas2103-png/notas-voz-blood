@@ -19,6 +19,13 @@ pub fn leer_vivo(raiz: str) -> Vivo needs { std.sys.Fs } {
     std.json.decode<Vivo>(std.sys.Fs.read_text(ruta_vivo(raiz)) ?? "") ?? Vivo {}
 }
 
+/// Une las palabras firmes y las tentativas en una sola cadena limpia.
+pub fn texto_vivo(v: Vivo) -> str {
+    if v.firme.is_empty() { v.tentativo.clone() }
+    else if v.tentativo.is_empty() { v.firme.clone() }
+    else { "${v.firme} ${v.tentativo}" }
+}
+
 /// Lo último que se dijo, sin pasar de `tope` bytes y sin partir palabras.
 pub fn cola(t: str, tope: u64) -> str {
     if t.len() <= tope { return t.clone() }

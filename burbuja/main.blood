@@ -1,5 +1,5 @@
-/// Una burbuja de vidrio abajo de la pantalla con lo que vas diciendo. No recibe el foco ni el mouse,
-/// para no estorbar en un juego.
+/// Una burbuja de vidrio oscuro abajo de la pantalla con lo que vas diciendo. No recibe foco ni mouse,
+/// para no estorbar nunca dentro de un juego o aplicación.
 namespace burbuja
 
 extern service Win {
@@ -11,23 +11,28 @@ extern service Win {
 
 @derive(Copy, Eq) enum Msg { Pulso }
 @derive(Copy, Eq, Show) struct Ventana {}
+@derive(Copy, Eq) enum EstadoFin { Grabando, Guardado, Descartado }
 
 struct Burbuja {
     raiz: str
     foto: bool = false
     marca: str = ""
     nota: str = ""
-    texto: str = ""
+    firme: str = ""
+    tentativo: str = ""
     segundos: u64 = 0
     pulsos: u64 = 0
     fin: u64 = 0
+    estado: EstadoFin = .Grabando
+    vivo_mtime: i64 = 0
+    vivo_len: u64 = 0
 }
 
-const ANCHO: f32 = 680.0
-const ALTO: f32 = 150.0
+const ANCHO: f32 = 700.0
+const ALTO: f32 = 160.0
 const PULSO_MS: i64 = 100
-/// Cuánto se queda el «Guardado» antes de cerrarse.
-const DESPEDIDA: u64 = 12
+/// Cuánto se queda el aviso final antes de cerrarse.
+const DESPEDIDA: u64 = 13
 
 fn carpeta_propia() -> str needs { Win } {
     let b: [u8; 1024] = [0; 1024]
@@ -56,12 +61,24 @@ fn Burbuja.pulso(mut b: Burbuja, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
         if b.pulsos > b.fin { cmds.quit() }
         return
     }
-    if !(std.sys.Fs.exists(b.marca) ?? false) { b.fin = b.pulsos + DESPEDIDA; return }
+    if !(std.sys.Fs.exists(b.marca) ?? false) {
+        let pend = "${b.marca[0..(b.marca.len() - 9)]}.pendiente"
+        let guardo = (std.sys.Fs.exists(pend) ?? false) || b.segundos >= 1
+        b.estado = if guardo { .Guardado } else { .Descartado }
+        b.fin = b.pulsos + (if guardo { DESPEDIDA } else { 9 })
+        return
+    }
     b.segundos = b.pulsos * PULSO_MS.to_u64() / 1000
+    // Solo lee y decodifica `.vivo.json` si el archivo realmente cambió.
+    let ruta = nucleo.ruta_vivo(b.raiz)
+    let st = try { std.sys.Fs.stat(ruta)? } catch { std.sys.IoError { .. } => { return } }
+    if st.modified.ns == b.vivo_mtime && st.len == b.vivo_len { return }
+    b.vivo_mtime = st.modified.ns
+    b.vivo_len = st.len
     let v = nucleo.leer_vivo(b.raiz)
     if v.audio.is_empty() || !b.marca.ends_with("${v.audio}.grabando") { return }
-    let t = if v.firme.is_empty() { v.tentativo.clone() } else if v.tentativo.is_empty() { v.firme.clone() } else { "${v.firme} ${v.tentativo}" }
-    if !t.is_empty() { b.texto = nucleo.cola(t, 165) }
+    b.firme = v.firme.clone()
+    b.tentativo = v.tentativo.clone()
 }
 
 fn c(rgb: u32, a: f32) -> ui.Color { ui.Color.from_rgb(rgb, a) }
@@ -72,43 +89,104 @@ fn reloj(s: u64) -> str {
 }
 
 fn dibujar(b: Burbuja, mut v: ui.View<Msg>) {
-    let ya = b.fin != 0
-    let acento: u32 = if ya { 0x4DFFB0 } else { 0xFF2B4A }
-    v.col("raiz", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(8.0) }) { mut v =>
+    let guardado = b.estado is .Guardado
+    let descartado = b.estado is .Descartado
+    let acento: u32 = if guardado { 0x4DFFB0 } else if descartado { 0xC8A6FF } else { 0xFF2E52 }
+    let tope_grad: u32 = if guardado { 0x103D33 } else if descartado { 0x261B33 } else { 0x391358 }
+    let fondo_grad: u32 = if guardado { 0x071212 } else { 0x090611 }
+    let pulso_on = guardado || descartado || b.pulsos / 5 % 2 == 0
+
+    v.col("raiz", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 16.0, top: 8.0, right: 16.0, bottom: 14.0 } }) { mut v =>
+        let exterior = v.style(ui.Style {
+            radius: 24.0, corners: .Squircle, clip_children: true
+            border_w: 2.2, border: .Some(c(0x020105, 1.0))
+            shadow_blur: 20.0, shadow_dy: 8.0, shadow_alpha: 0.56
+        })
         let vidrio = v.style(ui.Style {
-            radius: 24.0, clip_children: true, border_w: 2.5, border: .Some(c(0x020104, 1.0))
+            radius: 22.0, corners: .Squircle, clip_children: true
+            glass_rim: .Some(ui.GlassRim { width: 0.9, glow_spread: 4.0, glow: 0.18, prism: 0.28, sheen: 0.60, corner: 0.58, wash: 0.05 })
         })
         let relleno = v.style(ui.Style {
-            pad: ui.Insets.xy(20.0, 12.0)
-            gradient: .Some(ui.Gradient { from: c(if ya { 0x123A32 } else { 0x35124F }, 0.84), to: c(0x0A0711, 0.88), vertical: true })
+            pad: ui.Insets { left: 20.0, top: 13.0, right: 20.0, bottom: 16.0 }
+            gradient: .Some(ui.Gradient { from: c(tope_grad, 0.89), to: c(fondo_grad, 0.94), vertical: true })
         })
-        v.stack("orilla", ui.Box {}) { mut v => v.stack("vidrio", ui.Box { style: vidrio }) { mut v =>
-            v.col("dentro", ui.Box { gap: 6.0, style: relleno }) { mut v =>
-                v.row("alto", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                    let encendido = ya || b.pulsos / 5 % 2 == 0
-                    v.rect("p", ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: v.style(ui.Style { corners: .Circle, bg: .Some(c(acento, if encendido { 1.0 } else { 0.35 })) }) })
-                    let chica = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), color: .Some(c(0xFFFFFF, 0.82)) })
-                    v.text("n", if ya { "Guardado en ${b.nota}" } else { b.nota.clone() }, chica)
-                    v.space()
-                    v.text("s", reloj(b.segundos), chica)
+        v.stack("orilla", ui.Box {}) { mut v =>
+            v.stack("borde", ui.Box { style: exterior }) { mut v =>
+                v.stack("vidrio", ui.Box { style: vidrio }) { mut v =>
+                v.col("dentro", ui.Box { gap: 8.0, style: relleno }) { mut v =>
+                    v.row("alto", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+                        // Punto luminoso con halo neón.
+                        let halo = v.style(ui.Style {
+                            corners: .Circle
+                            bg: .Some(c(acento, if pulso_on { 0.26 } else { 0.08 }))
+                        })
+                        let nucleo_p = v.style(ui.Style {
+                            corners: .Circle
+                            bg: .Some(c(acento, if pulso_on { 1.0 } else { 0.42 }))
+                        })
+                        v.row("halo", ui.Box { w: .Fixed { pt: 15.0 }, h: .Fixed { pt: 15.0 }, align: .Center, justify: .Center, style: halo }) { mut v =>
+                            v.rect("p", ui.Box { w: .Fixed { pt: 7.5 }, h: .Fixed { pt: 7.5 }, style: nucleo_p })
+                        }
+                        let titulo_st = v.style(ui.Style {
+                            font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD)
+                            color: .Some(c(if guardado { 0xB8FFE0 } else { 0xF3EDFF }, 0.90))
+                        })
+                        let etiqueta = if guardado { "Guardado en ${b.nota}" }
+                            else if descartado { "Muy corta, descartada" }
+                            else { b.nota.clone() }
+                        v.text("n", etiqueta, titulo_st)
+                        v.space()
+                        // Cápsula discreta para el reloj en dígitos tabulares.
+                        let reloj_caja = v.style(ui.Style {
+                            corners: .Capsule, pad: ui.Insets.xy(9.0, 2.5)
+                            bg: .Some(c(0x04020A, 0.60)), border_w: 1.0, border: .Some(c(0xFFFFFF, 0.09))
+                        })
+                        let reloj_txt = v.style(ui.Style {
+                            font: ui.Font { tabular_digits: true, ..ui.Font.sized(11.5, ui.FACE_SEMIBOLD) }
+                            color: .Some(c(0xEAE2FA, 0.88))
+                        })
+                        v.row("reloj", ui.Box { w: .Hug, align: .Center, style: reloj_caja }) { mut v =>
+                            v.text("s", reloj(b.segundos), reloj_txt)
+                        }
+                    }
+
+                    let completo = nucleo.texto_vivo(nucleo.Vivo { firme: b.firme.clone(), tentativo: b.tentativo.clone() })
+                    let hay = !completo.is_empty()
+                    let solo_tentativo = b.firme.is_empty() && !b.tentativo.is_empty()
+                    let texto_mostrar = if hay { nucleo.cola(completo, 168) }
+                        else if descartado { "Presiona la tecla y habla un momento más." }
+                        else { "Te escucho…" }
+                    let tinta = if !hay { c(0xC2B4DF, 0.62) }
+                        else if solo_tentativo { c(0xD8C6FF, 0.88) }
+                        else { c(0xFAF7FF, 0.98) }
+                    v.text_box("t", texto_mostrar, .Fill, .Hug, v.style(ui.Style {
+                        font: ui.Font { line_height: 24.0, ..ui.Font.sized(16.5, ui.FACE_MEDIUM) }
+                        color: .Some(tinta)
+                    }))
                 }
-                let hay = !b.texto.is_empty()
-                v.text_box("t", if hay { b.texto.clone() } else { "Te escucho…" }, .Fill, .Hug, v.style(ui.Style {
-                    font: ui.Font { line_height: 24.0, ..ui.Font.sized(17.0, ui.FACE_MEDIUM) }, color: .Some(c(0xFFFFFF, if hay { 0.98 } else { 0.6 }))
-                }))
-            }
-            // Reflejo: la luz pega arriba y se apaga hacia abajo.
-            v.col("reflejo", ui.Box { pad: ui.Insets { left: 6.0, top: 4.5, right: 6.0, bottom: 0.0 } }) { mut v =>
-                v.rect("brillo", ui.Box { h: .Fixed { pt: 30.0 }, style: v.style(ui.Style {
-                    radii: .Some(ui.CornerRadii { tl: 20.0, tr: 20.0, br: 14.0, bl: 14.0 })
-                    gradient: .Some(ui.Gradient { from: c(0xB48CFF, 0.17), to: c(0xB48CFF, 0.0), vertical: true })
-                }) })
-            }
-        }
-            // Destello fino pegado a la orilla negra.
-            v.row("destello", ui.Box { h: .Fixed { pt: 1.7 }, pad: ui.Insets { left: 18.0, top: 0.7, right: 18.0, bottom: 0.0 } }) { mut v =>
-                v.rect("a", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(0xFFFFFF, 0.0), to: c(0xFFFFFF, 0.65) }) }) })
-                v.rect("b", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(0xFFFFFF, 0.65), to: c(0xFFFFFF, 0.0) }) }) })
+                // Reflejo superior suave que se difumina a cero sin cortes.
+                v.col("reflejo", ui.Box { pad: ui.Insets { left: 6.0, top: 2.5, right: 6.0, bottom: 0.0 } }) { mut v =>
+                    v.rect("brillo", ui.Box { h: .Fixed { pt: 42.0 }, style: v.style(ui.Style {
+                        radii: .Some(ui.CornerRadii { tl: 20.0, tr: 20.0, br: 10.0, bl: 10.0 })
+                        gradient: .Some(ui.Gradient { from: c(0xD4B8FF, 0.14), to: c(0xD4B8FF, 0.0), vertical: true })
+                    }) })
+                }
+                // Hilo neón sutil al fondo del vidrio.
+                v.col("firma", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 26.0, top: 0.0, right: 26.0, bottom: 2.0 } }) { mut v =>
+                    v.row("hilo", ui.Box { h: .Fixed { pt: 1.5 } }) { mut v =>
+                        let c1: u32 = if guardado { 0x4DFFB0 } else { 0x5CE6FF }
+                        let c2: u32 = if guardado { 0x5CE6FF } else { 0xA66BFF }
+                        let c3: u32 = if guardado { 0x4DFFB0 } else { 0xFF2E52 }
+                        v.rect("l1", ui.Box { h: .Fixed { pt: 1.5 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(c1, 0.0), to: c(c2, 0.58) }) }) })
+                        v.rect("l2", ui.Box { h: .Fixed { pt: 1.5 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(c2, 0.58), to: c(c3, 0.65) }) }) })
+                        v.rect("l3", ui.Box { h: .Fixed { pt: 1.5 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(c3, 0.65), to: c(c3, 0.0) }) }) })
+                    }
+                }
+            } }
+            // Destello fino pegado a la orilla negra superior.
+            v.row("destello", ui.Box { h: .Fixed { pt: 1.7 }, pad: ui.Insets { left: 22.0, top: 0.6, right: 22.0, bottom: 0.0 } }) { mut v =>
+                v.rect("a", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(0xFFFFFF, 0.0), to: c(0xFFFFFF, 0.70) }) }) })
+                v.rect("b", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(0xFFFFFF, 0.70), to: c(0xFFFFFF, 0.0) }) }) })
             }
         }
     }
@@ -124,7 +202,8 @@ pub fn main() -> u8 {
         if b.foto {
             b.nota = "Pruebas del juego"
             b.segundos = 14
-            b.texto = "El radar se ve muy chico en el teléfono, hay que hacerlo más grande. Y cuando cambio de cámara se queda la mira anterior"
+            b.firme = "El radar se ve muy chico en el teléfono, hay que hacerlo más grande."
+            b.tentativo = "Y cuando cambio de cámara se queda la mira anterior"
         } else {
             let p = nucleo.en_curso(b.raiz)
             if move p is .Some(g) {
@@ -155,7 +234,7 @@ pub fn main() -> u8 {
                 let d: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics { frame: nada, visible: nada, safe_insets: nada, aux_top_left_w: 0.0, aux_top_right_w: 0.0, scale: 1.0, flags: 0 }]
                 if ui.WindowHost.display_at_pointer(r.window_handle(Ventana {}), mut d) == 1 {
                     let z = d[0].visible
-                    origen = .Some(ui.app.Point { x: std.simd.f32x4.lane(z, 0) + (std.simd.f32x4.lane(z, 2) - ANCHO) / 2.0, y: std.simd.f32x4.lane(z, 1) + std.simd.f32x4.lane(z, 3) - ALTO - 28.0 })
+                    origen = .Some(ui.app.Point { x: std.simd.f32x4.lane(z, 0) + (std.simd.f32x4.lane(z, 2) - ANCHO) / 2.0, y: std.simd.f32x4.lane(z, 1) + std.simd.f32x4.lane(z, 3) - ALTO - 24.0 })
                 }
             }
             if b.foto && cuadros > 8 {

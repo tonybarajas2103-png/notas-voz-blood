@@ -5,6 +5,7 @@ const MUESTRA: str = "# Juego\n\n- **14:05** Primera cosa.  \n  <sub>[audio](aud
 test "lee apuntes con y sin audio" {
     let v = leer_entradas_de(MUESTRA)
     assert v.len() == 2
+    assert contar_entradas_de(MUESTRA) == 2
     assert v[0].id == "20261230-140501" && v[0].texto == "Primera cosa."
     assert v[1].id == "14:07#1" && v[1].texto == "Sin audio: ñandú" && v[1].audio.is_empty()
 }

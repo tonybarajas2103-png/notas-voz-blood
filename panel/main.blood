@@ -10,6 +10,9 @@ enum Msg {
     Nueva(str)
     Crear
     Quitar(u64)
+    Copiar(u64)
+    CopiarTodo
+    AbrirAudio(u64)
     BorrarNota
     Carpeta
     Grabar
@@ -27,6 +30,7 @@ struct Panel {
     raiz: str
     cfg: nucleo.Config
     notas: Vec<nucleo.NotaInfo> = []
+    conteos: Vec<u64> = []
     entradas: Vec<nucleo.Entrada> = []
     sel: str = ""
     activa: str = ""
@@ -42,9 +46,17 @@ struct Panel {
     letrero_panel: str = ""
     marca: i64 = 0
     aviso: str = ""
+    aviso_ok: bool = false
     vueltas: u64 = 0
     foto: bool = false
     vivo: nucleo.Vivo = nucleo.Vivo {}
+    vivo_mtime: i64 = 0
+    vivo_len: u64 = 0
+    inicio_grab: i64 = 0
+    segundos: u64 = 0
+    copiado_id: str = ""
+    copiado_hasta: i64 = 0
+    host: u64 = 0
     /// Fondo de luces y el tamaño al que se estira.
     fondo: ui.ImageId = ui.ImageId.none()
     /// Windows está dibujando el escritorio borroso detrás de la ventana.
@@ -56,14 +68,27 @@ struct Panel {
 fn Panel.nombre_grabar(p: Panel) -> str { nucleo.nombre_tecla(p.cfg.grabar, p.letrero_grabar) }
 fn Panel.nombre_panel(p: Panel) -> str { nucleo.nombre_tecla(p.cfg.panel, p.letrero_panel) }
 
-fn Panel.releer(mut p: Panel) needs { Win, std.sys.Fs } {
-    p.notas = nucleo.listar(p.raiz) ?? []
+fn huella_de(lista: Vec<nucleo.NotaInfo>) -> i64 {
+    let h: i64 = 0
+    for n in lista { h = h ^ (n.modificada + n.largo.to_i64() * 7919) }
+    h
+}
+
+fn Panel.aplicar_lista(mut p: Panel, move lista: Vec<nucleo.NotaInfo>) needs { Win, std.sys.Fs } {
+    p.marca = huella_de(lista)
+    p.notas = move lista
+    p.conteos = Vec.with_capacity(p.notas.len())
+    for n in p.notas { p.conteos.push(nucleo.contar_nota(p.raiz, n.nombre)) }
     p.activa = nucleo.nota_activa(p.raiz, "Notas") ?? ""
     if p.sel.is_empty() || !p.existe(p.sel) { p.sel = p.activa.clone() }
     p.entradas = nucleo.leer_nota(p.raiz, p.sel)
     p.letrero_grabar = letrero(p.cfg.grabar.vk)
     p.letrero_panel = letrero(p.cfg.panel.vk)
-    p.marca = p.huella()
+}
+
+fn Panel.releer(mut p: Panel) needs { Win, std.sys.Fs } {
+    let lista = nucleo.listar(p.raiz) ?? []
+    p.aplicar_lista(move lista)
 }
 
 fn Panel.existe(p: Panel, nota: str) -> bool {
@@ -71,65 +96,91 @@ fn Panel.existe(p: Panel, nota: str) -> bool {
     false
 }
 
-fn Panel.huella(p: Panel) -> i64 needs { std.sys.Fs } {
-    let h: i64 = 0
-    for n in nucleo.listar(p.raiz) ?? [] { h = h ^ (n.modificada + n.largo.to_i64() * 7919) }
-    h
-}
-
-/// Lo que cambia sin que el usuario toque nada: el estado del residente y las notas en disco.
+/// Lo que cambia sin que el usuario toque nada: estado del residente, texto en vivo y notas en disco.
 fn Panel.pulso(mut p: Panel) needs { Win, std.sys.Fs, std.sys.Clock } {
     p.vueltas += 1
     if p.captura is .Some(cual) {
         if capturar() is .Some(t) { p.captura = .None; p.capturada(cual, t) }
         return
     }
-    if p.foto || p.vueltas % 6 != 0 { return }
+    if p.foto { return }
+    let ahora = std.time.wall_ns()
+    if p.copiado_hasta != 0 && ahora > p.copiado_hasta { p.copiado_hasta = 0; p.copiado_id = "" }
+    if p.armado != 0 && ahora > p.armado { p.armado = 0 }
+
     p.prendido = residente() != 0
     let antes = p.grabando
     p.grabando = p.prendido && grabando()
     // El texto en vivo: si la burbuja ya lo pidió, este segundo proceso se da cuenta y se cierra.
-    if p.grabando && !antes { p.vivo = nucleo.Vivo {}; seguir_voz() }
-    if p.grabando { p.vivo = nucleo.leer_vivo(p.raiz) }
+    if p.grabando && !antes {
+        p.vivo = nucleo.Vivo {}
+        p.vivo_mtime = 0
+        p.vivo_len = 0
+        p.inicio_grab = ahora
+        p.segundos = 0
+        seguir_voz()
+    }
+    if p.grabando {
+        if p.inicio_grab > 0 && ahora > p.inicio_grab { p.segundos = ((ahora - p.inicio_grab) / 1_000_000_000).to_u64() }
+        let ruta_v = nucleo.ruta_vivo(p.raiz)
+        if (try std.sys.Fs.stat(ruta_v)) is .Ok(st) {
+            if st.modified.ns != p.vivo_mtime || st.len != p.vivo_len {
+                p.vivo_mtime = st.modified.ns
+                p.vivo_len = st.len
+                p.vivo = nucleo.leer_vivo(p.raiz)
+            }
+        }
+    } else if antes {
+        p.vivo = nucleo.Vivo {}
+        p.inicio_grab = 0
+        p.segundos = 0
+    }
     p.teclas = nucleo.leer_estado_teclas(p.raiz)
-    if p.armado != 0 && std.time.wall_ns() > p.armado { p.armado = 0 }
-    if p.huella() != p.marca { p.releer() }
+    // Una sola lectura de la carpeta: solo recarga notas y conteos si realmente cambió algo.
+    let lista = nucleo.listar(p.raiz) ?? []
+    if huella_de(lista) != p.marca { p.aplicar_lista(move lista) }
 }
 
 fn Panel.capturada(mut p: Panel, cual: Cual, t: nucleo.Tecla) needs { Win, std.sys.Fs } {
     if t.vk == 27 && t.mods == 0 { p.aviso = ""; let _ = avisar(nucleo.AVISO_RECARGAR); return }
     if t.mods & (nucleo.MOD_CTRL | nucleo.MOD_ALT | nucleo.MOD_WIN) == 0 && nucleo.necesita_modificador(t.vk) {
         p.aviso = "Esa tecla sola dejaría de escribir. Úsala con Ctrl, Alt o AltGr."
+        p.aviso_ok = false
         let _ = avisar(nucleo.AVISO_RECARGAR)
         return
     }
     let otra = if cual is .Grabar { p.cfg.panel } else { p.cfg.grabar }
     if t == otra {
         p.aviso = "Esa ya la usas para lo otro. Escoge una distinta."
+        p.aviso_ok = false
         let _ = avisar(nucleo.AVISO_RECARGAR)
         return
     }
     if cual is .Grabar { p.cfg.grabar = t } else { p.cfg.panel = t }
     p.aviso = "Listo, tecla cambiada."
+    p.aviso_ok = true
     p.guardar()
     p.letrero_grabar = letrero(p.cfg.grabar.vk)
     p.letrero_panel = letrero(p.cfg.panel.vk)
 }
 
 fn Panel.guardar(mut p: Panel) needs { Win, std.sys.Fs } {
-    nucleo.guardar_config(p.raiz, p.cfg) catch { std.sys.IoError { .. } => { p.aviso = "No se pudo guardar la configuración."; return } }
+    nucleo.guardar_config(p.raiz, p.cfg) catch {
+        std.sys.IoError { .. } => { p.aviso = "No se pudo guardar la configuración."; p.aviso_ok = false; return }
+    }
     let _ = avisar(nucleo.AVISO_RECARGAR)
 }
 
 fn cuando() -> str needs { std.sys.Clock } { nucleo.ahora("%Y-%m-%d %H:%M") }
 
-fn atender(mut p: Panel, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Win, std.sys.Fs, std.sys.Clock } {
+fn atender(mut p: Panel, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Win, ui.WindowHost, std.sys.Fs, std.sys.Clock } {
     match move msg {
         .Pulso => p.pulso()
         .Elegir(i) => if i < p.notas.len() {
             p.sel = p.notas[i].nombre.clone()
             p.entradas = nucleo.leer_nota(p.raiz, p.sel)
             p.armado = 0
+            p.copiado_id = ""
         }
         .Usar => {
             p.activa = nucleo.fijar_activa(p.raiz, p.sel) ?? p.activa.clone()
@@ -145,10 +196,30 @@ fn atender(mut p: Panel, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Win, std
             let _ = nucleo.quitar(p.raiz, p.sel, p.entradas[i].id, cuando(), "borrada en el panel") ?? false
             p.releer()
         }
+        .Copiar(i) => if i < p.entradas.len() && p.host != 0 {
+            let e = p.entradas[i].clone()
+            let _ = ui.WindowHost.clipboard_write(p.host, e.texto)
+            p.copiado_id = e.id.clone()
+            p.copiado_hasta = std.time.wall_ns() + 1_800_000_000
+        }
+        .CopiarTodo => if !p.entradas.is_empty() && p.host != 0 {
+            let todo = ""
+            for e in p.entradas {
+                if !todo.is_empty() { todo.push("\n") }
+                todo.push("[${e.hora}] ${e.texto}")
+            }
+            let _ = ui.WindowHost.clipboard_write(p.host, todo)
+            p.copiado_id = "__todo__"
+            p.copiado_hasta = std.time.wall_ns() + 1_800_000_000
+        }
+        .AbrirAudio(i) => if i < p.entradas.len() {
+            let a = p.entradas[i].audio.clone()
+            if !a.is_empty() && !a.contains("..") { abrir_archivo("${p.raiz}/$a") }
+        }
         .BorrarNota => if p.armado == 0 { p.armado = std.time.wall_ns() + 4_000_000_000 } else {
             p.armado = 0
             nucleo.quitar_nota(p.raiz, p.sel, cuando(), nucleo.ahora("%Y%m%d-%H%M%S"), "nota borrada en el panel") catch {
-                std.sys.IoError { .. } | std.Malformed { .. } => { p.aviso = "No se pudo borrar la nota."; return }
+                std.sys.IoError { .. } | std.Malformed { .. } => { p.aviso = "No se pudo borrar la nota."; p.aviso_ok = false; return }
             }
             if p.activa == p.sel {
                 let quedan = nucleo.listar(p.raiz) ?? []
@@ -159,8 +230,8 @@ fn atender(mut p: Panel, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Win, std
             p.releer()
         }
         .Carpeta => abrir_carpeta(p.raiz)
-        .Grabar => { let _ = avisar(nucleo.AVISO_ALTERNAR); p.vueltas = 4 }
-        .Encender => if !encender() { p.aviso = "No encontré notas-voz.exe junto al panel." }
+        .Grabar => { let _ = avisar(nucleo.AVISO_ALTERNAR) }
+        .Encender => if !encender() { p.aviso = "No encontré notas-voz.exe junto al panel."; p.aviso_ok = false }
         .Ajustes(si) => { p.ajustes = si; p.aviso = ""; p.arranque = arranca_con_windows() }
         .Capturar(cual) => {
             let _ = avisar(nucleo.AVISO_PAUSAR)
@@ -183,14 +254,19 @@ pub fn main() -> u8 {
         let raiz = nucleo.raiz()
         std.sys.Fs.make_dir_all("$raiz/audios") catch { std.sys.IoError { .. } => { return 1 } }
         let args = std.os.args()
-        // `--captura archivo.png [ajustes]`: dibuja sin abrir ventana. Lo usan las pruebas y el README.
+        // `--captura archivo.png [ajustes|grabando]`: dibuja sin abrir ventana.
         let foto = if args.len() >= 2 && args[0] == "--captura" { args[1].clone() } else { "" }
         let p = Panel { cfg: nucleo.leer_config(raiz), raiz, foto: !foto.is_empty() }
         p.releer()
         p.prendido = !foto.is_empty() || residente() != 0
         p.grabando = p.prendido && grabando()
+        if !p.foto && p.grabando {
+            p.inicio_grab = std.time.wall_ns()
+            seguir_voz()
+        }
         if args.len() >= 3 { p.ajustes = args[2] == "ajustes"; p.grabando = args[2] == "grabando" }
         if p.foto && p.grabando {
+            p.segundos = 14
             p.vivo = nucleo.Vivo { nota: p.activa.clone(), firme: "El sonido de la recarga está muy bien, así se queda.", tentativo: "Lo que sí falta es que avise cuando" }
         }
         let r = if foto.is_empty() { ui.app.Runner.open<Ventana, Msg>() } else { ui.app.Runner.open_headless<Ventana, Msg>() }
@@ -200,15 +276,16 @@ pub fn main() -> u8 {
             mut p,
             { p, mut s =>
                 s.window_with(Ventana {}, nucleo.TITULO_PANEL, ui.app.WindowSpec {
-                    kind: .Standard { initial_size: ui.Size { w: 900.0, h: 600.0 }, min: .Some(ui.Size { w: 760.0, h: 460.0 }) }
+                    kind: .Standard { initial_size: ui.Size { w: 920.0, h: 610.0 }, min: .Some(ui.Size { w: 760.0, h: 460.0 }) }
                 })
-                let _ = p
-                s.every("pulso", std.time.millis(40), .Pulso)
+                let cada: i64 = if p.foto { 20 } else if p.captura is .Some(_) { 35 } else if p.grabando { 150 } else { 400 }
+                s.every("pulso", std.time.millis(cada), .Pulso)
             },
             { _id, p, mut v => dibujar(p, mut v) },
             { mut p, move m, mut cmds => atender(mut p, move m, mut cmds) },
         ) {
             cuadros += 1
+            if p.host == 0 { p.host = r.window_handle(Ventana {}) }
             // Siempre encima: sirve para leer las notas mientras se juega o se trabaja.
             if cuadros == 3 { let _ = ui.WindowHost.set_window_level(r.window_handle(Ventana {}), 1) }
             if cuadros == 2 {
@@ -216,7 +293,7 @@ pub fn main() -> u8 {
                     let vidrio = ui.GlassKnobs { glass_opacity: 1.0, ..ui.GlassKnobs.off() }
                     p.traslucido = ui.WindowHost.set_glass(r.window_handle(Ventana {}), [vidrio]) == 1
                 }
-                let px = pintar_fondo(if p.traslucido { 200 } else { 255 })
+                let px = pintar_fondo(if p.traslucido { 208 } else { 255 })
                 let _ = r.with_window(Ventana {}) { mut w => p.fondo = w.upload_image(px.view_of(), FONDO_W, FONDO_H) }
                 r.invalidate(Ventana {})
             }
