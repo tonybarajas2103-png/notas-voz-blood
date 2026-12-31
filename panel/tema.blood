@@ -17,14 +17,32 @@ fn letra(v_pt: f32, cara: u8, color: u32) -> ui.Style {
 }
 
 /// Capa de vidrio: deja ver los colores del fondo, con la luz pegando en la orilla de arriba.
-fn vidrio(mut v: ui.View<Msg>, radio: f32, tinte: u32, fuerza: f32) -> ui.StyleId {
+fn vidrio(mut v: ui.View<Msg>, tinte: u32, fuerza: f32) -> ui.StyleId {
     v.style(ui.Style {
-        radius: radio, corners: .Squircle, clip_children: true, border_w: 1.0, border: .Some(ca(0xFFFFFF, 0.15))
-        gradient: .Some(ui.Gradient { from: ca(tinte, 0.11 * fuerza), to: ca(tinte, 0.035 * fuerza), vertical: true, rim_alpha: 0.6 })
+        clip_children: true
+        gradient: .Some(ui.Gradient { from: ca(tinte, 0.11 * fuerza), to: ca(tinte, 0.035 * fuerza), vertical: true })
     })
 }
 
-fn placa(mut v: ui.View<Msg>) -> ui.StyleId { vidrio(mut v, 20.0, 0x9C86D8, 0.62) }
+fn placa(mut v: ui.View<Msg>) -> ui.StyleId { vidrio(mut v, 0x9C86D8, 0.62) }
+
+const NEGRO: u32 = 0x020104
+
+/// Orilla negra pulida: contorno negro y un destello fino arriba, que se apaga hacia los lados.
+fn marco(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: ui.Sizing, radio: f32, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { radius: radio, clip_children: true, border_w: 2.0, border: .Some(c(NEGRO)) })
+    v.stack(key, ui.Box { w, h }) { mut v =>
+        v.stack("m", ui.Box { w, h, style: st }) { mut v => body(mut v) }
+        destello(mut v, radio)
+    }
+}
+
+fn destello(mut v: ui.View<Msg>, radio: f32) {
+    v.row("destello", ui.Box { h: .Fixed { pt: 1.5 }, pad: ui.Insets { left: radio * 0.7, top: 0.5, right: radio * 0.7, bottom: 0.0 } }) { mut v =>
+        v.rect("a", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ca(0xFFFFFF, 0.0), to: ca(0xFFFFFF, 0.60) }) }) })
+        v.rect("b", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ca(0xFFFFFF, 0.60), to: ca(0xFFFFFF, 0.0) }) }) })
+    }
+}
 
 /// Reflejo curvo de la mitad de arriba de un botón.
 fn reflejo(mut v: ui.View<Msg>, radio: f32, alfa: f32) {
@@ -32,7 +50,7 @@ fn reflejo(mut v: ui.View<Msg>, radio: f32, alfa: f32) {
         gradient: .Some(ui.Gradient { from: ca(0xFFFFFF, alfa), to: ca(0xFFFFFF, alfa * 0.12), vertical: true })
         radii: .Some(ui.CornerRadii { tl: radio, tr: radio, br: radio * 0.75, bl: radio * 0.75 })
     })
-    v.col("reflejo", ui.Box { pad: ui.Insets { left: 2.0, top: 1.5, right: 2.0, bottom: 0.0 } }) { mut v =>
+    v.col("reflejo", ui.Box { pad: ui.Insets { left: 4.0, top: 3.0, right: 4.0, bottom: 0.0 } }) { mut v =>
         v.rect("luz", ui.Box { h: .Fixed { pt: 17.0 }, style: st })
     }
 }
@@ -40,34 +58,42 @@ fn reflejo(mut v: ui.View<Msg>, radio: f32, alfa: f32) {
 /// Botón principal: vidrio de color encendido.
 fn boton_neon(mut v: ui.View<Msg>, key: str, texto: str, ancho: ui.Sizing, a: u32, b: u32, move msg: Msg) {
     let caja = v.style(ui.Style {
-        corners: .Capsule, clip_children: true, border_w: 1.0, border: .Some(ca(0xFFFFFF, 0.38))
-        gradient: .Some(ui.Gradient { from: ca(a, 0.88), to: ca(b, 0.88), rim_alpha: 0.8 })
+        corners: .Capsule, clip_children: true, border_w: 2.0, border: .Some(c(NEGRO))
     })
+    let color = v.style(ui.Style { corners: .Capsule, gradient: .Some(ui.Gradient { from: ca(a, 0.92), to: ca(b, 0.92) }) })
     let encima = v.style(ui.Style {
         corners: .Capsule, pad: ui.Insets.xy(20.0, 9.0), bg: .Some(ca(0xFFFFFF, 0.0))
         hover_bg: .Some(ca(0xFFFFFF, 0.18)), pressed_bg: .Some(ca(0x000000, 0.20))
         font: ui.Font.aligned(13.5, ui.FACE_BOLD, .Center), color: .Some(c(0xFFFFFF))
     })
-    v.stack(key, ui.Box { w: ancho, h: .Fixed { pt: 38.0 }, style: caja }) { mut v =>
-        reflejo(mut v, 17.0, 0.30)
-        v.button_box("b", texto, ancho, .Fixed { pt: 38.0 }, encima, move msg)
+    v.stack(key, ui.Box { w: ancho, h: .Fixed { pt: 38.0 } }) { mut v =>
+        v.stack("m", ui.Box { w: ancho, h: .Fixed { pt: 38.0 }, style: caja }) { mut v =>
+            v.rect("color", ui.Box { h: .Fixed { pt: 38.0 }, style: color })
+            reflejo(mut v, 15.0, 0.30)
+            v.button_box("b", texto, .Fill, .Fixed { pt: 38.0 }, encima, move msg)
+        }
+        destello(mut v, 19.0)
     }
 }
 
 /// Botón secundario: vidrio claro con el texto de color; se tiñe al pasar el mouse.
 fn boton_linea(mut v: ui.View<Msg>, key: str, texto: str, color: u32, move msg: Msg) {
     let caja = v.style(ui.Style {
-        corners: .Capsule, clip_children: true, border_w: 1.0, border: .Some(ca(0xFFFFFF, 0.24))
-        gradient: .Some(ui.Gradient { from: ca(color, 0.20), to: ca(color, 0.07), vertical: true, rim_alpha: 0.6 })
+        corners: .Capsule, clip_children: true, border_w: 2.0, border: .Some(c(NEGRO))
     })
+    let capa = v.style(ui.Style { corners: .Capsule, gradient: .Some(ui.Gradient { from: ca(color, 0.30), to: ca(color, 0.12), vertical: true }) })
     let encima = v.style(ui.Style {
         corners: .Capsule, pad: ui.Insets.xy(18.0, 9.0), bg: .Some(ca(color, 0.0))
         hover_bg: .Some(ca(color, 0.26)), pressed_bg: .Some(ca(color, 0.42))
         font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), color: .Some(c(claro(color)))
     })
-    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: 38.0 }, style: caja }) { mut v =>
-        reflejo(mut v, 17.0, 0.10)
-        v.button_box("b", texto, .Hug, .Fixed { pt: 38.0 }, encima, move msg)
+    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: 38.0 } }) { mut v =>
+        v.stack("m", ui.Box { w: .Hug, h: .Fixed { pt: 38.0 }, style: caja }) { mut v =>
+            v.rect("color", ui.Box { h: .Fixed { pt: 38.0 }, style: capa })
+            reflejo(mut v, 15.0, 0.10)
+            v.button_box("b", texto, .Hug, .Fixed { pt: 38.0 }, encima, move msg)
+        }
+        destello(mut v, 19.0)
     }
 }
 
@@ -120,9 +146,8 @@ fn pintar_fondo(alfa: u8) -> Vec<u8> {
 /// Interruptor neón: la bolita se desliza y la pista se enciende.
 fn interruptor(mut v: ui.View<Msg>, key: str, si: bool, move msg: Msg) {
     let pista = v.style(ui.Style {
-        corners: .Capsule, pad: ui.Insets.all(3.0), border_w: 1.0
-        border: .Some(ca(0xFFFFFF, if si { 0.6 } else { 0.28 })), hover_border: .Some(c(LILA))
-        gradient: .Some(if si { ui.Gradient { from: c(LILA), to: c(VIOLETA), rim_alpha: 0.6 } } else { ui.Gradient { from: ca(0xFFFFFF, 0.08), to: ca(0xFFFFFF, 0.16), vertical: true, rim_alpha: 0.4 } })
+        corners: .Capsule, pad: ui.Insets.all(4.0), border_w: 2.0, border: .Some(c(NEGRO)), hover_border: .Some(c(LILA))
+        bg: .Some(if si { c(VIOLETA) } else { c(0x3A3348) })
     })
     let bola = v.style(ui.Style { corners: .Circle, animate: true, bg: .Some(if si { c(0xFFFFFF) } else { c(TENUE) }) })
     v.row(key, ui.Box { w: .Fixed { pt: 48.0 }, h: .Fixed { pt: 27.0 }, align: .Center, justify: if si { .End } else { .Start }, style: pista }) { mut v =>

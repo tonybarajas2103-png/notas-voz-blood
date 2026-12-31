@@ -76,18 +76,14 @@ fn dibujar(b: Burbuja, mut v: ui.View<Msg>) {
     let acento: u32 = if ya { 0x4DFFB0 } else { 0xFF2B4A }
     v.col("raiz", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(8.0) }) { mut v =>
         let vidrio = v.style(ui.Style {
-            radius: 24.0, corners: .Squircle, clip_children: true, border_w: 1.0, border: .Some(c(if ya { 0x4DFFB0 } else { 0xA66BFF }, 0.55))
-            gradient: .Some(ui.Gradient { from: c(if ya { 0x123A32 } else { 0x35124F }, 0.84), to: c(0x0A0711, 0.88), vertical: true, rim_alpha: 0.7 })
+            radius: 24.0, clip_children: true, border_w: 2.5, border: .Some(c(0x020104, 1.0))
         })
-        v.stack("vidrio", ui.Box { style: vidrio }) { mut v =>
-            // Reflejo: la luz pega arriba y se apaga hacia abajo.
-            v.col("reflejo", ui.Box { pad: ui.Insets { left: 5.0, top: 3.0, right: 5.0, bottom: 0.0 } }) { mut v =>
-                v.rect("brillo", ui.Box { h: .Fixed { pt: 30.0 }, style: v.style(ui.Style {
-                    radii: .Some(ui.CornerRadii { tl: 20.0, tr: 20.0, br: 14.0, bl: 14.0 })
-                    gradient: .Some(ui.Gradient { from: c(0xB48CFF, 0.17), to: c(0xB48CFF, 0.0), vertical: true })
-                }) })
-            }
-            v.col("dentro", ui.Box { gap: 6.0, pad: ui.Insets.xy(20.0, 13.0) }) { mut v =>
+        let relleno = v.style(ui.Style {
+            pad: ui.Insets.xy(20.0, 12.0)
+            gradient: .Some(ui.Gradient { from: c(if ya { 0x123A32 } else { 0x35124F }, 0.84), to: c(0x0A0711, 0.88), vertical: true })
+        })
+        v.stack("orilla", ui.Box {}) { mut v => v.stack("vidrio", ui.Box { style: vidrio }) { mut v =>
+            v.col("dentro", ui.Box { gap: 6.0, style: relleno }) { mut v =>
                 v.row("alto", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                     let encendido = ya || b.pulsos / 5 % 2 == 0
                     v.rect("p", ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: v.style(ui.Style { corners: .Circle, bg: .Some(c(acento, if encendido { 1.0 } else { 0.35 })) }) })
@@ -100,6 +96,19 @@ fn dibujar(b: Burbuja, mut v: ui.View<Msg>) {
                 v.text_box("t", if hay { b.texto.clone() } else { "Te escucho…" }, .Fill, .Hug, v.style(ui.Style {
                     font: ui.Font { line_height: 24.0, ..ui.Font.sized(17.0, ui.FACE_MEDIUM) }, color: .Some(c(0xFFFFFF, if hay { 0.98 } else { 0.6 }))
                 }))
+            }
+            // Reflejo: la luz pega arriba y se apaga hacia abajo.
+            v.col("reflejo", ui.Box { pad: ui.Insets { left: 6.0, top: 4.5, right: 6.0, bottom: 0.0 } }) { mut v =>
+                v.rect("brillo", ui.Box { h: .Fixed { pt: 30.0 }, style: v.style(ui.Style {
+                    radii: .Some(ui.CornerRadii { tl: 20.0, tr: 20.0, br: 14.0, bl: 14.0 })
+                    gradient: .Some(ui.Gradient { from: c(0xB48CFF, 0.17), to: c(0xB48CFF, 0.0), vertical: true })
+                }) })
+            }
+        }
+            // Destello fino pegado a la orilla negra.
+            v.row("destello", ui.Box { h: .Fixed { pt: 1.7 }, pad: ui.Insets { left: 18.0, top: 0.7, right: 18.0, bottom: 0.0 } }) { mut v =>
+                v.rect("a", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(0xFFFFFF, 0.0), to: c(0xFFFFFF, 0.65) }) }) })
+                v.rect("b", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: c(0xFFFFFF, 0.65), to: c(0xFFFFFF, 0.0) }) }) })
             }
         }
     }
