@@ -232,7 +232,7 @@ fn atender(mut p: Panel, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Win, ui.
         }
         .Carpeta => abrir_carpeta(p.raiz)
         .Grabar => { let _ = avisar(nucleo.AVISO_ALTERNAR) }
-        .Encender => if !encender() { p.aviso = "No encontré notas-voz.exe junto al panel."; p.aviso_ok = false }
+        .Encender => if !encender() { p.aviso = "No encontré bloice-notes.exe junto al panel."; p.aviso_ok = false }
         .Ajustes(si) => { p.ajustes = si; p.aviso = ""; p.arranque = arranca_con_windows() }
         .Capturar(cual) => {
             let _ = avisar(nucleo.AVISO_PAUSAR)

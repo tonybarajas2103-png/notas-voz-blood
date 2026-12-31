@@ -43,7 +43,7 @@ fn carpeta_propia() -> str needs { Win } {
 
 /// Arranca el transcriptor en vivo. Si el panel ya abrió uno, este nuevo se da cuenta y se cierra.
 fn seguir_voz() needs { Win } {
-    let linea = std.bytes.of_str("\"${carpeta_propia()}/notas-voz-transcriptor.exe\" --vivo")
+    let linea = std.bytes.of_str("\"${carpeta_propia()}/bloice-notes-transcriptor.exe\" --vivo")
     linea.push(0)
     let inicio: [u8; 104] = [0; 104]
     inicio[0] = 104
@@ -219,7 +219,7 @@ pub fn main() -> u8 {
         while r.next(
             mut b,
             { b, mut s =>
-                s.window_with(Ventana {}, "Notas de voz · burbuja", ui.app.WindowSpec {
+                s.window_with(Ventana {}, "Bloice Notes · burbuja", ui.app.WindowSpec {
                     kind: .OverlayHud { size: ui.Size { w: ANCHO, h: ALTO }, origin: origen, ignores_mouse: true, level: .ScreenSaver, close: .Close }
                 })
                 let _ = b

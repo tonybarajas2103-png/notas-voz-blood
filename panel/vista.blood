@@ -15,7 +15,7 @@ fn dibujar(p: Panel, mut v: ui.View<Msg>) {
 fn encabezado(p: Panel, mut v: ui.View<Msg>) {
     v.col("cab", ui.Box { gap: 12.0 }) { mut v =>
         v.row("fila", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-            v.text("titulo", if p.ajustes { "Ajustes" } else { "Notas de voz" }, v.style(letra(24.0, ui.FACE_BOLD, TINTA)))
+            v.text("titulo", if p.ajustes { "Ajustes" } else { "Bloice Notes" }, v.style(letra(24.0, ui.FACE_BOLD, TINTA)))
             pastilla(p, mut v)
             v.space()
             if p.ajustes {

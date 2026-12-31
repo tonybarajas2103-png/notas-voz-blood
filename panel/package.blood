@@ -1,4 +1,4 @@
-/// `notas-voz-panel.exe`: la ventana. Solo existe mientras se está viendo.
+/// `bloice-notes-panel.exe`: la ventana. Solo existe mientras se está viendo.
 Package {
     name: "panel"
     version: "1.0.0"
@@ -17,5 +17,5 @@ Package {
         ]
         windows: Link { libs: ["user32", "shell32", "advapi32"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
     }
-    windows: Windows { product: "Notas de voz", description: "Notas de voz: panel" }
+    windows: Windows { icon: "bloice-notes.ico", product: "Bloice Notes", description: "Bloice Notes: panel" }
 }

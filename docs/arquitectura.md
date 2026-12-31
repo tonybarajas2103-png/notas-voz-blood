@@ -4,10 +4,10 @@ Son cuatro programas y un paquete compartido:
 
 | Paquete | Programa | Cuándo vive |
 | --- | --- | --- |
-| `residente` | `notas-voz.exe` | Siempre. Escucha las teclas y graba. |
-| `transcriptor` | `notas-voz-transcriptor.exe` | Se abre al terminar de grabar y se cierra al acabar. |
-| `burbuja` | `notas-voz-burbuja.exe` | Mientras se graba, si está activada. |
-| `panel` | `notas-voz-panel.exe` | Mientras se ve la ventana. |
+| `residente` | `bloice-notes.exe` | Siempre. Escucha las teclas y graba. |
+| `transcriptor` | `bloice-notes-transcriptor.exe` | Se abre al terminar de grabar y se cierra al acabar. |
+| `burbuja` | `bloice-notes-burbuja.exe` | Mientras se graba, si está activada. |
+| `panel` | `bloice-notes-panel.exe` | Mientras se ve la ventana. |
 | `nucleo` | (biblioteca) | Notas, configuración, WAV y avisos entre programas. |
 
 **Por qué separados.** Lo que está siempre abierto debe pesar casi nada, y ni el modelo ni la tarjeta gráfica hacen falta para esperar una tecla. Al cerrarse los demás, Windows recupera toda su memoria.
@@ -23,7 +23,7 @@ Los `.pendiente` son la cola. Si algo se interrumpe siguen ahí, y al arrancar `
 
 ## El texto en vivo
 
-`notas-voz-transcriptor --vivo` lee el WAV conforme crece, se lo da al modo continuo de TinyASR y publica el resultado en `.vivo.json`: palabras firmes y palabras que todavía pueden cambiar. La burbuja y el panel solo leen ese archivo.
+`bloice-notes-transcriptor --vivo` lee el WAV conforme crece, se lo da al modo continuo de TinyASR y publica el resultado en `.vivo.json`: palabras firmes y palabras que todavía pueden cambiar. La burbuja y el panel solo leen ese archivo.
 
 Lo abre quien lo vaya a mostrar. El candado `.siguiendo` deja pasar a uno, así que da igual si lo piden los dos. Termina cuando desaparece `.grabando`, o a los 6 segundos sin audio nuevo por si el residente se cerró de golpe.
 
@@ -40,7 +40,7 @@ No sustituye a la transcripción final, que ve el audio completo y acierta más.
 
 ## Cómo se hablan los programas
 
-- El panel y la consola le mandan mensajes a una ventana invisible del residente (`nucleo/avisos.blood`): recargar, pausar teclas, grabar y salir.
+- El panel y la consola le mandan mensajes a una ventana invisible del residente (`nucleo/avisos.blood`): recargar, pausar teclas, grabar, mostrar el panel y salir.
 - El evento de Windows `NotasDeVozGrabando` está encendido mientras se graba.
 - `.residente.json` guarda si las teclas y el micrófono funcionaron, para que el panel lo avise.
 - Mientras capturas una tecla nueva, el residente suelta las suyas. Si el panel se cierra a medias, las recupera solo a los 20 segundos.

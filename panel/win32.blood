@@ -59,12 +59,12 @@ fn lanzar_cmd(cmd: str) -> bool needs { Win } {
 }
 
 pub fn encender() -> bool needs { Win } {
-    lanzar_cmd("\"${carpeta_propia()}/notas-voz.exe\"")
+    lanzar_cmd("\"${carpeta_propia()}/bloice-notes.exe\"")
 }
 
 /// Pide el texto en vivo de la grabación en curso.
 pub fn seguir_voz() needs { Win } {
-    let _ = lanzar_cmd("\"${carpeta_propia()}/notas-voz-transcriptor.exe\" --vivo")
+    let _ = lanzar_cmd("\"${carpeta_propia()}/bloice-notes-transcriptor.exe\" --vivo")
 }
 
 pub fn abrir_carpeta(ruta: str) needs { Win } {
@@ -78,16 +78,16 @@ pub fn abrir_archivo(ruta: str) needs { Win } {
 }
 
 pub fn arranca_con_windows() -> bool needs { Win } {
-    Win.reg_hay(HKCU, c"Software\\Microsoft\\Windows\\CurrentVersion\\Run", c"NotasDeVoz", 2, 0, 0, 0) == 0
+    Win.reg_hay(HKCU, c"Software\\Microsoft\\Windows\\CurrentVersion\\Run", c"BloiceNotes", 2, 0, 0, 0) == 0
 }
 
 pub fn poner_arranque(si: bool) needs { Win } {
     if si {
-        let linea = "\"${carpeta_propia()}/notas-voz.exe\"".replace("/", "\\")
+        let linea = "\"${carpeta_propia()}/bloice-notes.exe\"".replace("/", "\\")
         linea.push("\0")
-        let _ = Win.reg_poner(HKCU, c"Software\\Microsoft\\Windows\\CurrentVersion\\Run", c"NotasDeVoz", 1, linea)
+        let _ = Win.reg_poner(HKCU, c"Software\\Microsoft\\Windows\\CurrentVersion\\Run", c"BloiceNotes", 1, linea)
     } else {
-        let _ = Win.reg_quitar(HKCU, c"Software\\Microsoft\\Windows\\CurrentVersion\\Run", c"NotasDeVoz")
+        let _ = Win.reg_quitar(HKCU, c"Software\\Microsoft\\Windows\\CurrentVersion\\Run", c"BloiceNotes")
     }
 }
 

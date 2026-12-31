@@ -1,4 +1,4 @@
-/// `notas-voz-burbuja.exe`: el texto en vivo sobre Windows. Se abre al empezar a grabar y se cierra sola.
+/// `bloice-notes-burbuja.exe`: el texto en vivo sobre Windows. Se abre al empezar a grabar y se cierra sola.
 Package {
     name: "burbuja"
     version: "1.0.0"
@@ -13,5 +13,5 @@ Package {
         symbols: ["CreateProcessA", "CloseHandle", "GetModuleFileNameA"]
         windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
     }
-    windows: Windows { product: "Notas de voz", description: "Notas de voz: burbuja" }
+    windows: Windows { icon: "bloice-notes.ico", product: "Bloice Notes", description: "Bloice Notes: burbuja" }
 }

@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 [ $# -gt 0 ] || set -- residente transcriptor panel burbuja
 D=${DESTINO:-dist}
 for p in "$@"; do
-  case $p in residente) s=$D/notas-voz.exe;; *) s=$D/notas-voz-$p.exe;; esac
+  case $p in residente) s=$D/bloice-notes.exe;; *) s=$D/bloice-notes-$p.exe;; esac
   blood build --release --opt 3 "$p.main" -o "$s" &
 done
 wait

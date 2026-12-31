@@ -1,4 +1,4 @@
-/// `notas-voz.exe`: vive en segundo plano, escucha la tecla y graba. No enlaza ni la ventana ni el modelo.
+/// `bloice-notes.exe`: vive en segundo plano, escucha la tecla y graba. No enlaza ni la ventana ni el modelo.
 Package {
     name: "residente"
     version: "1.0.0"
@@ -19,5 +19,5 @@ Package {
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
         }
     }
-    windows: Windows { product: "Notas de voz", description: "Notas de voz: grabadora en segundo plano" }
+    windows: Windows { icon: "bloice-notes.ico", product: "Bloice Notes", description: "Bloice Notes: grabadora en segundo plano" }
 }

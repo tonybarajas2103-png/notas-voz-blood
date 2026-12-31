@@ -1,5 +1,6 @@
-# Se generan: ./preparar.sh y ./construir.sh
+# Se generan: ./preparar.sh y ./construir.sh y ./empaquetar.sh
 /dist/
+/salida/
 /transcriptor/vendor/
 /.tinyasr/
 .blood/

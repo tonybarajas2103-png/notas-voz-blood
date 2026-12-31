@@ -5,7 +5,7 @@ namespace nucleo
 /// Título de la ventana oculta del residente (clase `STATIC`, solo mensajes).
 pub const TITULO_RESIDENTE: str = "NotasDeVozResidente"
 /// Título de la ventana del panel.
-pub const TITULO_PANEL: str = "Notas de voz · panel"
+pub const TITULO_PANEL: str = "Bloice Notes · panel"
 /// Evento con nombre que está prendido mientras se graba.
 pub const EVENTO_GRABANDO: str = "NotasDeVozGrabando"
 
@@ -14,6 +14,7 @@ pub const AVISO_RECARGAR: u32 = 0x8001
 pub const AVISO_PAUSAR: u32 = 0x8002
 pub const AVISO_ALTERNAR: u32 = 0x8003
 pub const AVISO_SALIR: u32 = 0x8004
+pub const AVISO_PANEL: u32 = 0x8005
 
 @derive(std.Json, Copy, Eq)
 pub struct EstadoTeclas {

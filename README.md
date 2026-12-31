@@ -1,4 +1,4 @@
-# Notas de voz
+# Bloice Notes
 
 Presionas una tecla, hablas, la vuelves a presionar, y lo que dijiste queda escrito en una nota. Mientras hablas lo vas viendo en una burbuja. Funciona encima de cualquier programa, también dentro de un juego. Todo se hace en tu PC: el audio nunca sale a internet.
 
@@ -8,13 +8,21 @@ Está escrito en [Blood](https://github.com/anomalyco/blood) y transcribe con [T
 
 ![Burbuja](docs/img/burbuja.png)
 
+## Instalarlo
+
+1. Baja el instalador de la [última versión](https://github.com/tonybarajas2103-png/bloice-notes/releases/latest) y ábrelo. No pide permisos de administrador.
+2. Si Windows avisa que «protegió su PC», es porque el instalador no está firmado: **Más información → Ejecutar de todas formas**.
+3. Al terminar se abre el panel y ya puedes grabar.
+
+Entiende español, inglés, italiano y portugués; de fábrica viene en español. Para quitarlo, desinstálalo como cualquier programa: tus notas y audios se quedan.
+
 ## Usarlo
 
-Todavía no hay una versión lista para descargar: primero hay que [compilarlo](docs/compilar.md). Los programas quedan en la carpeta `dist`.
-
-1. Abre `notas-voz.exe`. No muestra ventana: se queda esperando la tecla.
+1. Abre **Bloice Notes** desde el menú Inicio. Al cerrar el panel sigue esperando la tecla, sin ventana.
 2. Presiona <kbd>&lt;</kbd> para empezar (un pitido agudo) y otra vez para terminar (dos graves). Mientras tanto, la burbuja de abajo de la pantalla va mostrando lo que entiende. Unos segundos después el texto está en la nota.
 3. Presiona <kbd>AltGr</kbd> + <kbd>&lt;</kbd> para abrir el panel, y otra vez, o <kbd>Esc</kbd>, para cerrarlo.
+
+**¿Tu teclado no tiene la tecla <kbd>&lt;</kbd> junto al Shift izquierdo?** Pasa en los teclados en inglés. Escoge otra en **Ajustes**, por ejemplo <kbd>F8</kbd>, o usa el botón **Grabar**.
 
 Las dos teclas se cambian en **Ajustes**: das clic en la tecla actual y presionas la nueva, sola o combinada. Las que sirven para escribir (letras, números, espacio) solo se aceptan con Ctrl, Alt o AltGr, porque una tecla registrada deja de llegarles a los demás programas.
 
@@ -53,7 +61,7 @@ Los audios no se borran solos: cada minuto ocupa unos 2 MB.
 
 ### Configuración
 
-El panel cambia casi todo. Esto solo se cambia en `.config.json`; después corre `notas-voz recargar`.
+El panel cambia casi todo. Esto solo se cambia en `.config.json`; después corre `bloice-notes recargar`.
 
 | Campo | De fábrica | Qué hace |
 | --- | --- | --- |
@@ -63,15 +71,16 @@ El panel cambia casi todo. Esto solo se cambia en `.config.json`; después corre
 
 ## Desde la consola
 
-Sirve para que un script o un asistente lea las notas y vaya quitando lo resuelto:
+Sirve para que un script o un asistente lea las notas y vaya quitando lo resuelto. El programa está en `%LOCALAPPDATA%\Programs\Bloice Notes`:
 
 ```
-notas-voz pendientes                      lista los apuntes: [nota] id  texto
-notas-voz hecho <nota> <id> "<motivo>"    quita uno y apunta por qué
-notas-voz estado                          dice si está prendido y si las teclas y el micrófono sirven
-notas-voz grabar                          empieza o termina, igual que la tecla
-notas-voz recargar                        vuelve a leer la configuración
-notas-voz salir                           lo apaga
+bloice-notes abrir                          lo prende si hace falta y muestra el panel
+bloice-notes pendientes                      lista los apuntes: [nota] id  texto
+bloice-notes hecho <nota> <id> "<motivo>"    quita uno y apunta por qué
+bloice-notes estado                          dice si está prendido y si las teclas y el micrófono sirven
+bloice-notes grabar                          empieza o termina, igual que la tecla
+bloice-notes recargar                        vuelve a leer la configuración
+bloice-notes salir                           lo apaga
 ```
 
 ## Cuánto consume
@@ -89,9 +98,8 @@ El transcriptor, la burbuja y el panel son programas aparte que se cierran al te
 
 - **La tecla no hace nada.** Abre el panel. Si dice *Apagado*, presiona **Encender**. Si otra aplicación ya usa la tecla, abajo lo dice; cámbiala en Ajustes.
 - **No graba.** Revisa que Windows permita el micrófono a las aplicaciones de escritorio, en Configuración → Privacidad y seguridad → Micrófono.
-- **Dice que falta `VCRUNTIME140.dll`.** Instala el [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) de Microsoft.
 - **Se fue la luz mientras grababas.** La próxima vez que se abra, transcribe lo que alcanzó a guardar.
-- **No responde dentro de un programa abierto como administrador.** Abre `notas-voz.exe` también como administrador.
+- **No responde dentro de un programa abierto como administrador.** Abre `bloice-notes.exe` también como administrador.
 
 ## Para desarrollar
 
@@ -102,7 +110,7 @@ Blood todavía está en una versión muy temprana (0.0.28) y cambia sin avisar, 
 
 ## Licencia
 
-[MIT](LICENSE): puedes usarlo, cambiarlo y compartirlo, conservando el aviso de autoría. TinyASR y sus modelos no vienen en este repositorio; `preparar.sh` los baja y tienen su propia licencia.
+[MIT](LICENSE): puedes usarlo, cambiarlo y compartirlo, conservando el aviso de autoría. El instalador incluye además TinyASR, Silero VAD y Blood, cada uno con su licencia; van en `TERCEROS.txt`.
 
 ## Créditos
 

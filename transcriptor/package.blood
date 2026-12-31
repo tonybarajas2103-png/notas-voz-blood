@@ -1,4 +1,4 @@
-/// `notas-voz-transcriptor.exe`: se abre al terminar de grabar, transcribe lo pendiente y se cierra.
+/// `bloice-notes-transcriptor.exe`: se abre al terminar de grabar, transcribe lo pendiente y se cierra.
 Package {
     name: "transcriptor"
     version: "1.0.0"
@@ -13,5 +13,5 @@ Package {
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
         }
     }
-    windows: Windows { product: "Notas de voz", description: "Notas de voz: transcriptor" }
+    windows: Windows { icon: "bloice-notes.ico", product: "Bloice Notes", description: "Bloice Notes: transcriptor" }
 }

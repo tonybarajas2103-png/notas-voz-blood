@@ -111,7 +111,7 @@ fn App.empezar(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, s
     a.reloj_tope = Win.poner_reloj(0, 0, a.cfg.max_segundos * 1000, 0)
     a.marcar("grabando")
     a.decir("grabando en '${a.nota}'")
-    if a.cfg.burbuja { a.lanzar("notas-voz-burbuja.exe") }
+    if a.cfg.burbuja { a.lanzar("bloice-notes-burbuja.exe") }
 }
 
 fn App.error(a: App) needs { Win } {
@@ -188,7 +188,7 @@ fn App.terminar(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, 
         a.marcar("pendiente")
         std.sys.Fs.remove("${a.raiz}/${a.audio}.grabando") catch { std.sys.IoError { .. } => () }
         a.decir("guardado ${a.audio}")
-        a.lanzar("notas-voz-transcriptor.exe")
+        a.lanzar("bloice-notes-transcriptor.exe")
     }
     if a.cfg.pitidos { let _ = Win.pitar(600, 90); let _ = Win.pitar(500, 90) }
 }
@@ -214,12 +214,20 @@ fn App.lanzar(a: App, programa: str) needs { Win, std.sys.Fs, std.sys.Clock, std
     let _ = Win.cerrar(info[1])
 }
 
+/// Abre el panel o lo trae al frente. Nunca lo cierra: es lo que se espera de un ícono.
+fn App.mostrar_panel(a: App) needs { Win, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let v = Win.buscar_ventana(.None, c"Bloice Notes · panel")
+    if v == 0 { a.panel(); return }
+    let _ = Win.mostrar(v, 9)
+    let _ = Win.traer(v)
+}
+
 /// Abre el panel; si ya está abierto lo trae al frente, y si ya está al frente lo cierra.
 fn App.panel(a: App) needs { Win, std.sys.Fs, std.sys.Clock, std.sys.Env } {
-    let v = Win.buscar_ventana(.None, c"Notas de voz · panel")
+    let v = Win.buscar_ventana(.None, c"Bloice Notes · panel")
     if v == 0 {
         let _ = Win.permitir_frente(0xFFFFFFFF)
-        a.lanzar("notas-voz-panel.exe")
+        a.lanzar("bloice-notes-panel.exe")
     } else if Win.al_frente() == v {
         let _ = Win.mandar(v, WM_CLOSE, 0, 0)
     } else {
@@ -256,7 +264,7 @@ fn rescatar_pendientes(raiz: str) -> bool needs { std.sys.Fs } {
     hay
 }
 
-fn escuchar() -> u8 needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+fn escuchar(con_panel: bool) -> u8 needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, std.sys.Env } {
     let raiz = nucleo.raiz()
     std.sys.Fs.make_dir_all("$raiz/audios") catch { std.sys.IoError { .. } => { return 1 } }
     let cfg = nucleo.leer_config(raiz)
@@ -265,8 +273,9 @@ fn escuchar() -> u8 needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, std.sys.
     a.ventana = Win.crear_ventana(0, c"STATIC", c"NotasDeVozResidente", 0, 0, 0, 0, 0, hwnd_mensajes, 0, 0, 0)
     a.luz = Win.evento(0, 1, 0, c"NotasDeVozGrabando")
     a.poner_teclas()
-    if rescatar_pendientes(a.raiz) { a.lanzar("notas-voz-transcriptor.exe") }
+    if rescatar_pendientes(a.raiz) { a.lanzar("bloice-notes-transcriptor.exe") }
     a.decir("iniciado")
+    if con_panel { a.mostrar_panel() }
     let m = Mensaje {}
     while Win.esperar(mut m, 0, 0, 0) > 0 {
         if m.tipo == WM_HOTKEY {
@@ -285,6 +294,8 @@ fn escuchar() -> u8 needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, std.sys.
             if a.reloj_pausa == 0 { a.reloj_pausa = Win.poner_reloj(0, 0, 20000, 0) }
         } else if m.tipo == nucleo.AVISO_ALTERNAR {
             a.alternar()
+        } else if m.tipo == nucleo.AVISO_PANEL {
+            a.mostrar_panel()
         } else if m.tipo == nucleo.AVISO_SALIR {
             break
         } else {
@@ -310,7 +321,7 @@ fn residente_vivo() -> u64 needs { Win } {
     Win.buscar_hija(0xFFFFFFFFFFFFFFFD, 0, c"STATIC", c"NotasDeVozResidente")
 }
 
-/// Órdenes de consola: `pendientes`, `hecho <nota> <id> "<motivo>"`, `estado`, `grabar`, `recargar` y `salir`.
+/// Órdenes de consola: `pendientes`, `hecho <nota> <id> "<motivo>"`, `estado`, `abrir`, `grabar`, `recargar` y `salir`.
 fn orden(args: Vec<str>) -> u8 needs { Win, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let raiz = nucleo.raiz()
     let cual = args[0].clone()
@@ -338,17 +349,25 @@ fn orden(args: Vec<str>) -> u8 needs { Win, std.sys.Fs, std.sys.Clock, std.sys.E
         let _ = Win.mandar(v, aviso, 0, 0)
         return 0
     }
-    std.sys.Stdio.write_out("Uso: notas-voz [pendientes | hecho <nota> <id> <motivo> | estado | grabar | recargar | salir]\n")?
+    std.sys.Stdio.write_out("Uso: bloice-notes [abrir | pendientes | hecho <nota> <id> <motivo> | estado | grabar | recargar | salir]\n")?
     2
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.Unsafe, Win } {
         let args = std.os.args()
+        // `abrir` es lo que usa el ícono: prende la grabadora si hace falta y muestra el panel.
+        if args.len() == 1 && args[0] == "abrir" {
+            let v = residente_vivo()
+            if v == 0 { return escuchar(true) }
+            let _ = Win.permitir_frente(0xFFFFFFFF)
+            let _ = Win.mandar(v, nucleo.AVISO_PANEL, 0, 0)
+            return 0
+        }
         if args.len() > 0 {
             return try { orden(args)? } catch { std.sys.IoError { .. } => 1, std.Malformed { .. } => 1 }
         }
         if residente_vivo() != 0 { return 0 }
-        escuchar()
+        escuchar(false)
     }
 }
