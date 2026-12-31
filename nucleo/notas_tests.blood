@@ -1,0 +1,65 @@
+namespace nucleo
+
+const MUESTRA: str = "# Juego\n\n- **14:05** Primera cosa.  \n  <sub>[audio](audios/Juego/20261230-140501.wav)</sub>\ntexto a mano\n- **14:07** Sin audio: ñandú\n"
+
+test "lee apuntes con y sin audio" {
+    let v = leer_entradas_de(MUESTRA)
+    assert v.len() == 2
+    assert v[0].id == "20261230-140501" && v[0].texto == "Primera cosa."
+    assert v[1].id == "14:07#1" && v[1].texto == "Sin audio: ñandú" && v[1].audio.is_empty()
+}
+
+test "quitar guarda en borradas y respeta lo escrito a mano" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/n/audios/Juego")?
+        std.sys.write_text("/n/Juego.md", MUESTRA)?
+        std.sys.write_text("/n/audios/Juego/20261230-140501.wav", "x")?
+        assert quitar("/n", "Juego", "20261230-140501", "hoy", "prueba")?
+        let t = std.sys.Fs.read_text("/n/Juego.md")?
+        assert !t.contains("Primera") && t.contains("texto a mano") && t.contains("ñandú")
+        assert std.sys.Fs.read_text("/n/.borradas/Juego.md")?.contains("Primera cosa.")
+        assert std.sys.Fs.exists("/n/.borradas/audios/Juego/20261230-140501.wav")?
+        assert !quitar("/n", "Juego", "20261230-140501", "hoy", "otra vez")?
+    }
+}
+
+test "agregar crea la nota y no parte el apunte en varias líneas" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/n")?
+        agregar("/n", "Ideas", "09:30", "uno\ndos", "audios/Ideas/a.wav")?
+        let v = leer_nota("/n", "Ideas")
+        assert v.len() == 1 && v[0].texto == "uno dos" && v[0].id == "a"
+    }
+}
+
+test "quitar la nota completa la archiva" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/n/audios/Juego")?
+        std.sys.write_text("/n/Juego.md", MUESTRA)?
+        quitar_nota("/n", "Juego", "hoy", "s1", "prueba")?
+        assert !std.sys.Fs.exists("/n/Juego.md")?
+        assert std.sys.Fs.exists("/n/.borradas/Juego.vacia-s1.md")?
+        assert std.sys.Fs.read_text("/n/.borradas/Juego.md")?.contains("ñandú")
+    }
+}
+
+test "configuración: vacía, dañada y de ida y vuelta" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/n")?
+        assert leer_config("/n") == Config {}
+        std.sys.write_text("/n/.config.json", "{no")?
+        assert leer_config("/n") == Config {}
+        let c = Config { grabar: Tecla { vk: 120 }, vocabulario: "Phalanx" }
+        guardar_config("/n", c)?
+        assert leer_config("/n") == c
+        std.sys.write_text("/n/.config.json", "{\"grabar\":{\"vk\":121}}")?
+        assert leer_config("/n").grabar.vk == 121 && leer_config("/n").panel.vk == 226
+    }
+}
+
+test "nombres limpios y de teclas" {
+    assert limpiar_nombre(" ¿Qué? ../x: ") == "¿Qué x"
+    assert limpiar_nombre("///") == "nota"
+    assert nombre_tecla(Tecla { vk: 226, mods: 3 }, "<") == "AltGr + <"
+    assert nombre_tecla(Tecla { vk: 120 }, "") == "F9"
+}

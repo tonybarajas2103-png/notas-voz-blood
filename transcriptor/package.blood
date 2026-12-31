@@ -1,0 +1,17 @@
+/// `notas-voz-transcriptor.exe`: se abre al terminar de grabar, transcribe lo pendiente y se cierra.
+Package {
+    name: "transcriptor"
+    version: "1.0.0"
+    entry: "transcriptor.main"
+    deps: [Dep { name: "nucleo" }]
+    ffi: Ffi {
+        symbols: ["tinyasr_*", "GetModuleFileNameA"]
+        windows: Link {
+            lib_dirs: ["vendor/lib"]
+            // Lo que pide la biblioteca estándar de Rust con la que está hecho TinyASR.
+            libs: ["tinyasr", "ntdll", "userenv", "ws2_32", "dbghelp", "bcrypt", "advapi32"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+    windows: Windows { product: "Notas de voz", description: "Notas de voz: transcriptor" }
+}

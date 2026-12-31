@@ -1,0 +1,37 @@
+/// Nombres legibles de las teclas para el panel y la documentación.
+namespace nucleo
+
+/// Nombre de una tecla sola. `letrero` es lo que Windows dice que produce en el teclado del usuario
+/// (vacío si no se sabe); solo se usa para las teclas que cambian según el teclado.
+pub fn nombre_vk(vk: u32, letrero: str) -> str {
+    if vk >= 112 && vk <= 135 { return "F${vk - 111}" }
+    if vk >= 96 && vk <= 105 { return "Num ${vk - 96}" }
+    match vk {
+        8 => "Retroceso", 9 => "Tab", 13 => "Enter", 19 => "Pausa", 20 => "Bloq Mayús", 27 => "Esc",
+        32 => "Espacio", 33 => "Re Pág", 34 => "Av Pág", 35 => "Fin", 36 => "Inicio",
+        37 => "Izquierda", 38 => "Arriba", 39 => "Derecha", 40 => "Abajo",
+        44 => "Impr Pant", 45 => "Insert", 46 => "Supr", 93 => "Menú",
+        106 => "Num *", 107 => "Num +", 109 => "Num -", 110 => "Num .", 111 => "Num /",
+        144 => "Bloq Num", 145 => "Bloq Despl",
+        173 => "Silencio", 174 => "Vol -", 175 => "Vol +", 176 => "Siguiente", 177 => "Anterior",
+        178 => "Detener", 179 => "Play",
+        _ => if !letrero.is_empty() { letrero.clone() } else if vk == 226 { "<" } else { "Tecla $vk" }
+    }
+}
+
+pub fn nombre_tecla(t: Tecla, letrero: str) -> str {
+    let s = ""
+    if t.mods & (MOD_CTRL | MOD_ALT) == (MOD_CTRL | MOD_ALT) { s.push("AltGr + ") }
+    else if t.mods & MOD_CTRL != 0 { s.push("Ctrl + ") }
+    else if t.mods & MOD_ALT != 0 { s.push("Alt + ") }
+    if t.mods & MOD_SHIFT != 0 { s.push("Shift + ") }
+    if t.mods & MOD_WIN != 0 { s.push("Win + ") }
+    s.push(nombre_vk(t.vk, letrero))
+    s
+}
+
+/// Teclas que solas no se pueden usar para grabar, porque dejarían de escribir o de cerrar ventanas.
+pub fn necesita_modificador(vk: u32) -> bool {
+    (vk >= 48 && vk <= 57) || (vk >= 65 && vk <= 90) || vk == 8 || vk == 9 || vk == 13 || vk == 27 || vk == 32
+        || (vk >= 37 && vk <= 40)
+}

@@ -1,0 +1,60 @@
+/// Cómo se hablan los programas: el panel le manda mensajes de ventana al residente, y el residente
+/// deja su estado en `.residente.json`.
+namespace nucleo
+
+/// Título de la ventana oculta del residente (clase `STATIC`, solo mensajes).
+pub const TITULO_RESIDENTE: str = "NotasDeVozResidente"
+/// Título de la ventana del panel.
+pub const TITULO_PANEL: str = "Notas de voz · panel"
+/// Evento con nombre que está prendido mientras se graba.
+pub const EVENTO_GRABANDO: str = "NotasDeVozGrabando"
+
+/// Mensajes que entiende el residente (`WM_APP + n`).
+pub const AVISO_RECARGAR: u32 = 0x8001
+pub const AVISO_PAUSAR: u32 = 0x8002
+pub const AVISO_ALTERNAR: u32 = 0x8003
+pub const AVISO_SALIR: u32 = 0x8004
+
+@derive(std.Json, Copy, Eq)
+pub struct EstadoTeclas {
+    pub grabar: bool = true
+    pub panel: bool = true
+    pub microfono: bool = true
+}
+
+pub fn leer_estado_teclas(raiz: str) -> EstadoTeclas needs { std.sys.Fs } {
+    let t = std.sys.Fs.read_text("$raiz/.residente.json") ?? ""
+    std.json.decode<EstadoTeclas>(t) ?? EstadoTeclas {}
+}
+
+pub fn guardar_estado_teclas(raiz: str, e: EstadoTeclas) needs { std.sys.Fs } {
+    std.sys.Fs.write_atomic("$raiz/.residente.json", std.json.encode(e)) catch { std.sys.IoError { .. } => () }
+}
+
+/// Una grabación en espera de transcribirse: `<audio>.wav.pendiente`. Si algo se cierra a medias,
+/// el archivo sigue ahí y se retoma en el siguiente arranque. Mientras se graba se llama `.grabando`.
+@derive(std.Json, Eq)
+pub struct Pendiente {
+    pub nota: str
+    pub hora: str
+    /// Ruta del audio relativa a la carpeta de notas.
+    pub audio: str
+    pub intentos: u32 = 0
+}
+
+/// Agrega un renglón al registro. Si no se puede escribir, sigue sin registro.
+pub fn anotar(raiz: str, msg: str) needs { std.sys.Fs, std.sys.Clock } {
+    let t = ahora("%Y-%m-%d %H:%M:%S")
+    try {
+        let fd = std.sys.Fs.open("$raiz/.notas_voz.log", .Append)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, "$t $msg\n")?
+    } catch { std.sys.IoError { .. } => () }
+}
+
+/// Hora local con formato `strftime`.
+pub fn ahora(formato: str) -> str needs { std.sys.Clock } {
+    let ts = std.time.Timestamp { ns: std.time.wall_ns() }
+    let civil = std.time.local(ts) ?? std.time.utc(ts)
+    std.time.format_civil(civil, formato)
+}

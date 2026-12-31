@@ -1,0 +1,5 @@
+# Se generan: ./preparar.sh y ./construir.sh
+/dist/
+/transcriptor/vendor/
+/.tinyasr/
+.blood/

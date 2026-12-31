@@ -1,0 +1,58 @@
+/// Lo mínimo de Win32 que hace falta para la tecla, el micrófono y arrancar los otros dos programas.
+namespace residente
+
+@repr(C) @derive(Copy)
+pub struct Mensaje {
+    pub hwnd: u64 = 0
+    pub tipo: u32 = 0
+    pub wparam: u64 = 0
+    pub lparam: u64 = 0
+    pub tiempo: u32 = 0
+    pub x: i32 = 0
+    pub y: i32 = 0
+}
+
+pub const WM_TIMER: u32 = 0x113
+pub const WM_HOTKEY: u32 = 0x312
+pub const MM_WIM_DATA: u32 = 0x3C0
+pub const WM_CLOSE: u32 = 0x10
+
+pub extern service Win {
+    fn registrar(hwnd: u64, id: i32, mods: u32, vk: u32) -> i32 = "RegisterHotKey"
+    fn soltar(hwnd: u64, id: i32) -> i32 = "UnregisterHotKey"
+    fn esperar(mut m: Mensaje, hwnd: u64, desde: u32, hasta: u32) -> i32 = "GetMessageA"
+    fn asomar(mut m: Mensaje, hwnd: u64, desde: u32, hasta: u32, quitar: u32) -> i32 = "PeekMessageA"
+    fn mandar(hwnd: u64, tipo: u32, w: u64, l: u64) -> i32 = "PostMessageA"
+    fn despachar(m: Mensaje) -> i64 = "DispatchMessageA"
+    fn poner_reloj(hwnd: u64, id: u64, ms: u32, fnp: u64) -> u64 = "SetTimer"
+    fn quitar_reloj(hwnd: u64, id: u64) -> i32 = "KillTimer"
+    fn crear_ventana(ex: u32, clase: std.ffi.CStr, titulo: std.ffi.CStr, estilo: u32, x: i32, y: i32, w: i32, h: i32,
+        padre: u64, menu: u64, inst: u64, param: u64) -> u64 = "CreateWindowExA"
+    fn buscar_ventana(clase: Option<std.ffi.CStr>, titulo: std.ffi.CStr) -> u64 = "FindWindowA"
+    fn buscar_hija(padre: u64, tras: u64, clase: std.ffi.CStr, titulo: std.ffi.CStr) -> u64 = "FindWindowExA"
+    fn al_frente() -> u64 = "GetForegroundWindow"
+    fn traer(hwnd: u64) -> i32 = "SetForegroundWindow"
+    fn mostrar(hwnd: u64, como: i32) -> i32 = "ShowWindow"
+    fn permitir_frente(pid: u32) -> i32 = "AllowSetForegroundWindow"
+
+    fn mic_abrir(mut h: u64, disp: u32, @ptr formato: [u8], aviso: u64, dato: u64, banderas: u32) -> u32 = "waveInOpen"
+    fn mic_cerrar(h: u64) -> u32 = "waveInClose"
+    fn mic_empezar(h: u64) -> u32 = "waveInStart"
+    fn mic_parar(h: u64) -> u32 = "waveInReset"
+    fn mic_preparar(h: u64, cab: u64, n: u32) -> u32 = "waveInPrepareHeader"
+    fn mic_soltar(h: u64, cab: u64, n: u32) -> u32 = "waveInUnprepareHeader"
+    fn mic_dar(h: u64, cab: u64, n: u32) -> u32 = "waveInAddBuffer"
+
+    fn pitar(hz: u32, ms: u32) -> i32 = "Beep"
+    fn crear_proceso(programa: u64, @ptr mut linea: [u8], sp: u64, sh: u64, hereda: i32, banderas: u32, entorno: u64,
+        carpeta: u64, @ptr mut inicio: [u8], @ptr mut info: [u64]) -> i32 = "CreateProcessA"
+    fn cerrar(h: u64) -> i32 = "CloseHandle"
+    fn candado(sec: u64, mio: i32, nombre: std.ffi.CStr) -> u64 = "CreateMutexA"
+    fn evento(sec: u64, manual: i32, puesto: i32, nombre: std.ffi.CStr) -> u64 = "CreateEventA"
+    fn prender(h: u64) -> i32 = "SetEvent"
+    fn apagar(h: u64) -> i32 = "ResetEvent"
+    fn pedir(banderas: u32, n: u64) -> u64 = "LocalAlloc"
+    fn devolver(p: u64) -> u64 = "LocalFree"
+    fn ruta_propia(modulo: u64, mut b: [u8]) -> u32 = "GetModuleFileNameA"
+    fn hilo() -> u32 = "GetCurrentThreadId"
+}

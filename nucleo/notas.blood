@@ -1,0 +1,172 @@
+/// Las notas son Markdown normal: se leen y se editan con cualquier programa.
+///
+///     - **14:05** Lo que dijiste.  
+///       <sub>[audio](audios/Mi nota/20261230-140501.wav)</sub>
+namespace nucleo
+
+@derive(Eq, Show)
+pub struct Entrada {
+    /// Nombre del audio sin extensión (fecha y hora), o `HH:MM#n` si no tiene audio.
+    pub id: str
+    pub hora: str
+    pub texto: str
+    pub audio: str
+    /// Bytes `[desde, hasta)` que ocupa en el archivo.
+    pub desde: u64
+    pub hasta: u64
+}
+
+pub fn ruta_nota(raiz: str, nota: str) -> str { "$raiz/$nota.md" }
+
+/// Quita lo que Windows no acepta en un nombre de archivo y los signos de puntuación.
+pub fn limpiar_nombre(nombre: str) -> str {
+    let salida: std.bytes.Bytes = std.bytes.Bytes.new()
+    for i in 0..nombre.len() {
+        let b = nombre.byte(i)
+        let letra = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if letra || b >= 128 || b == ' ' || b == '-' || b == '_' { salida.push_byte(b) }
+    }
+    let texto = salida.to_str() ?? ""
+    let limpio = texto.trim()
+    if limpio.is_empty() { "nota" } else { limpio }
+}
+
+priv fn hora_valida(l: str) -> bool {
+    // - **HH:MM** 
+    if l.len() < 11 || !l.starts_with("- **") { return false }
+    digito(l.byte(4)) && digito(l.byte(5)) && l.byte(6) == ':' && digito(l.byte(7)) && digito(l.byte(8))
+        && l.byte(9) == '*' && l.byte(10) == '*'
+}
+
+priv fn digito(b: u8) -> bool { b >= '0' && b <= '9' }
+
+priv fn fin_de_linea(t: str, desde: u64) -> u64 {
+    t.find_from("\n", desde) ?? t.len()
+}
+
+const AUDIO_ANTES: str = "  <sub>[audio]("
+const AUDIO_DESPUES: str = ")</sub>"
+
+/// Saca los apuntes de una nota. Lo que no tenga la forma de un apunte se ignora (y nunca se borra).
+pub fn leer_entradas_de(t: str) -> Vec<Entrada> {
+    let salida: Vec<Entrada> = []
+    let pos: u64 = 0
+    let n: u64 = 0
+    while pos < t.len() {
+        let fin = fin_de_linea(t, pos)
+        let linea = t[pos..fin]
+        let sig = if fin < t.len() { fin + 1 } else { fin }
+        if !hora_valida(linea) { pos = sig; continue }
+        let hora = linea[4..9].clone()
+        let texto = linea[11..linea.len()].trim()
+        let audio = ""
+        let hasta = sig
+        if sig < t.len() {
+            let fin2 = fin_de_linea(t, sig)
+            let l2 = t[sig..fin2].trim_end()
+            if l2.starts_with(AUDIO_ANTES) && l2.ends_with(AUDIO_DESPUES) {
+                audio = l2[AUDIO_ANTES.len()..(l2.len() - AUDIO_DESPUES.len())].clone()
+                hasta = if fin2 < t.len() { fin2 + 1 } else { fin2 }
+            }
+        }
+        let archivo = std.path.file_name(audio) ?? ""
+        let id: str = if audio.is_empty() { "$hora#$n" } else { sin_extension(archivo) }
+        salida.push(Entrada { id, hora, texto, audio, desde: pos, hasta })
+        n += 1
+        pos = hasta
+    }
+    salida
+}
+
+priv fn sin_extension(nombre: str) -> str {
+    let corte = nombre.len()
+    for i in 0..nombre.len() { if nombre.byte(i) == '.' { corte = i } }
+    nombre[0..corte].clone()
+}
+
+pub fn leer_nota(raiz: str, nota: str) -> Vec<Entrada> needs { std.sys.Fs } {
+    leer_entradas_de(std.sys.Fs.read_text(ruta_nota(raiz, nota)) ?? "")
+}
+
+pub struct NotaInfo { pub nombre: str, pub modificada: i64, pub largo: u64 }
+
+/// Notas de la carpeta, la más reciente primero.
+pub fn listar(raiz: str) -> Vec<NotaInfo> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let salida: Vec<NotaInfo> = []
+    for e in std.sys.Fs.list(raiz)? {
+        if !(e.kind is .File) || !e.name.ends_with(".md") || e.name.starts_with(".") { continue }
+        let st = try { std.sys.Fs.stat("$raiz/${e.name}")? } catch { std.sys.IoError { .. } => { continue } }
+        let archivo = e.name.clone()
+        let nombre = archivo[0..(archivo.len() - 3)].clone()
+        salida.push(NotaInfo { nombre, modificada: st.modified.ns, largo: st.len })
+    }
+    salida.sort_by { a, b => std.Ord.cmp(b.modificada, a.modificada) }
+    salida
+}
+
+/// Todas las escrituras a las notas pasan por este candado: panel, transcriptor y consola pueden coincidir.
+pub fn candado(raiz: str) -> str { "$raiz/.candado" }
+
+/// Agrega un apunte al final de la nota (la crea si no existe).
+pub fn agregar(raiz: str, nota: str, hora: str, texto: str, audio: str)
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.with_lock(candado(raiz), .Exclusive) {
+        let ruta = ruta_nota(raiz, nota)
+        let previo = if std.sys.Fs.exists(ruta)? { std.sys.Fs.read_text(ruta)? } else { "# $nota\n\n" }
+        if !previo.is_empty() && !previo.ends_with("\n") { previo.push("\n") }
+        let una = texto.replace("\r", "").replace("\n", " ")
+        previo.push("- **$hora** $una  \n  <sub>[audio]($audio)</sub>\n")
+        std.sys.Fs.write_atomic(ruta, previo)?
+    }?
+}
+
+priv fn mover(de: str, a: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(de)? { return }
+    std.sys.Fs.make_dir_all(std.path.parent(a) ?? ".")?
+    std.sys.Fs.rename(de, a)?
+}
+
+/// Quita un apunte de la vista. No se pierde: texto y audio pasan a `.borradas`.
+/// Regresa `false` si ese apunte ya no estaba.
+pub fn quitar(raiz: str, nota: str, id: str, cuando: str, motivo: str) -> bool
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.with_lock(candado(raiz), .Exclusive) { quitar_sin_candado(raiz, nota, id, cuando, motivo)? }?
+}
+
+priv fn quitar_sin_candado(raiz: str, nota: str, id: str, cuando: str, motivo: str) -> bool
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let ruta = ruta_nota(raiz, nota)
+    if !std.sys.Fs.exists(ruta)? { return false }
+    let t = std.sys.Fs.read_text(ruta)?
+    for e in leer_entradas_de(t) {
+        if e.id != id { continue }
+        let papelera = "$raiz/.borradas"
+        std.sys.Fs.make_dir_all(papelera)?
+        let destino = "$papelera/$nota.md"
+        let previo = if std.sys.Fs.exists(destino)? { std.sys.Fs.read_text(destino)? } else { "" }
+        previo.push(t[e.desde..e.hasta].trim_end())
+        previo.push("\n  <sub>$cuando · $motivo</sub>\n")
+        std.sys.Fs.write_atomic(destino, previo)?
+        if !e.audio.is_empty() && !e.audio.contains("..") {
+            mover("$raiz/${e.audio}", "$papelera/audios/$nota/${std.path.file_name(e.audio) ?? id}")?
+        }
+        let queda = t[0..e.desde].clone()
+        queda.push(t[e.hasta..t.len()])
+        std.sys.Fs.write_atomic(ruta, queda)?
+        return true
+    }
+    false
+}
+
+/// Quita la nota completa, apunte por apunte; el archivo vacío también se guarda en `.borradas`.
+pub fn quitar_nota(raiz: str, nota: str, cuando: str, sello: str, motivo: str)
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.with_lock(candado(raiz), .Exclusive) {
+        // De uno en uno y releyendo: el número de los apuntes sin audio cambia al quitar el anterior.
+        loop {
+            let quedan = leer_nota(raiz, nota)
+            if quedan.is_empty() || !quitar_sin_candado(raiz, nota, quedan[0].id, cuando, motivo)? { break }
+        }
+        mover(ruta_nota(raiz, nota), "$raiz/.borradas/$nota.vacia-$sello.md")?
+    }?
+}

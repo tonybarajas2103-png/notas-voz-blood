@@ -1,0 +1,23 @@
+/// `notas-voz.exe`: vive en segundo plano, escucha la tecla y graba. No enlaza ni la ventana ni el modelo.
+Package {
+    name: "residente"
+    version: "1.0.0"
+    entry: "residente.main"
+    deps: [Dep { name: "nucleo" }]
+    ffi: Ffi {
+        symbols: [
+            "RegisterHotKey", "UnregisterHotKey", "GetMessageA", "PeekMessageA", "PostMessageA", "DispatchMessageA",
+            "SetTimer", "KillTimer", "CreateWindowExA", "FindWindowA", "FindWindowExA", "GetForegroundWindow",
+            "SetForegroundWindow", "ShowWindow", "AllowSetForegroundWindow",
+            "waveInOpen", "waveInClose", "waveInStart", "waveInReset", "waveInPrepareHeader",
+            "waveInUnprepareHeader", "waveInAddBuffer",
+            "Beep", "CreateProcessA", "CloseHandle", "CreateMutexA", "CreateEventA", "SetEvent", "ResetEvent",
+            "LocalAlloc", "LocalFree", "GetCurrentThreadId", "GetModuleFileNameA",
+        ]
+        windows: Link {
+            libs: ["user32", "winmm"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+    windows: Windows { product: "Notas de voz", description: "Notas de voz: grabadora en segundo plano" }
+}

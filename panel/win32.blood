@@ -1,0 +1,105 @@
+/// Lo que el panel le pide a Windows: hablarle al residente, leer teclas y el arranque automático.
+namespace panel
+
+pub extern service Win {
+    fn buscar_hija(padre: u64, tras: u64, clase: std.ffi.CStr, titulo: std.ffi.CStr) -> u64 = "FindWindowExA"
+    fn mandar(hwnd: u64, tipo: u32, w: u64, l: u64) -> i32 = "PostMessageA"
+    fn tecla(vk: i32) -> i16 = "GetAsyncKeyState"
+    fn traducir(vk: u32, como: u32) -> u32 = "MapVirtualKeyW"
+    fn abrir_evento(acceso: u32, hereda: i32, nombre: std.ffi.CStr) -> u64 = "OpenEventA"
+    fn esperar(h: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    fn cerrar(h: u64) -> i32 = "CloseHandle"
+    fn abrir(hwnd: u64, verbo: std.ffi.CStr, que: std.ffi.CStr, args: u64, carpeta: u64, como: i32) -> u64 = "ShellExecuteA"
+    fn ejecutar(linea: std.ffi.CStr, como: u32) -> u32 = "WinExec"
+    fn ruta_propia(modulo: u64, mut b: [u8]) -> u32 = "GetModuleFileNameA"
+    fn reg_poner(raiz: u64, clave: std.ffi.CStr, valor: std.ffi.CStr, tipo: u32, dato: [u8]) -> i32 = "RegSetKeyValueA"
+    fn reg_quitar(raiz: u64, clave: std.ffi.CStr, valor: std.ffi.CStr) -> i32 = "RegDeleteKeyValueA"
+    fn reg_hay(raiz: u64, clave: std.ffi.CStr, valor: std.ffi.CStr, banderas: u32, tipo: u64, dato: u64, n: u64) -> i32 = "RegGetValueA"
+}
+
+// HKEY_CURRENT_USER en 64 bits lleva el signo extendido.
+const HKCU: u64 = 0xFFFFFFFF80000001
+
+pub fn residente() -> u64 needs { Win } {
+    Win.buscar_hija(0xFFFFFFFFFFFFFFFD, 0, c"STATIC", c"NotasDeVozResidente")
+}
+
+/// Le manda un aviso al residente; `false` si está apagado.
+pub fn avisar(aviso: u32) -> bool needs { Win } {
+    let v = residente()
+    v != 0 && Win.mandar(v, aviso, 0, 0) != 0
+}
+
+pub fn grabando() -> bool needs { Win } {
+    let h = Win.abrir_evento(0x00100000, 0, c"NotasDeVozGrabando")
+    if h == 0 { return false }
+    let si = Win.esperar(h, 0) == 0
+    let _ = Win.cerrar(h)
+    si
+}
+
+fn carpeta_propia() -> str needs { Win } {
+    let b: [u8; 1024] = [0; 1024]
+    let n = Win.ruta_propia(0, mut b).to_u64()
+    let yo = (std.text.from_utf8_slice(b[0..n]) ?? "").replace("\\", "/")
+    std.path.parent(yo) ?? "."
+}
+
+pub fn encender() -> bool needs { Win } {
+    let ruta = "\"${carpeta_propia()}/notas-voz.exe\""
+    provide { std.mem.Arena } {
+        try { Win.ejecutar(std.ffi.CStr.from_str(ruta)?, 0) >= 32 } catch { std.Malformed { .. } => false }
+    }
+}
+
+pub fn abrir_carpeta(ruta: str) needs { Win } {
+    provide { std.mem.Arena } {
+        if (try std.ffi.CStr.from_str(ruta.replace("/", "\\"))) is .Ok(c) { let _ = Win.abrir(0, c"open", c, 0, 0, 1) }
+    }
+}
+
+pub fn arranca_con_windows() -> bool needs { Win } {
+    Win.reg_hay(HKCU, c"Software\\Microsoft\\Windows\\CurrentVersion\\Run", c"NotasDeVoz", 2, 0, 0, 0) == 0
+}
+
+pub fn poner_arranque(si: bool) needs { Win } {
+    if si {
+        let linea = "\"${carpeta_propia()}/notas-voz.exe\"".replace("/", "\\")
+        linea.push("\0")
+        let _ = Win.reg_poner(HKCU, c"Software\\Microsoft\\Windows\\CurrentVersion\\Run", c"NotasDeVoz", 1, linea)
+    } else {
+        let _ = Win.reg_quitar(HKCU, c"Software\\Microsoft\\Windows\\CurrentVersion\\Run", c"NotasDeVoz")
+    }
+}
+
+/// Lo que dice la tecla en el teclado del usuario (`<`, `Ñ`, `{`...).
+pub fn letrero(vk: u32) -> str needs { Win } {
+    let c = Win.traducir(vk, 2) & 0x7FFFFFFF
+    if c <= 32 || c > 0xFFFF { return "" }
+    if c < 128 {
+        let b = c.to_u8()
+        return std.text.from_utf8([if b >= 'a' && b <= 'z' { b - 32 } else { b }]) ?? ""
+    }
+    if c < 0xA0 || c > 0xFF { return "" }
+    std.text.from_utf8([(0xC0 | (c >> 6)).to_u8(), (0x80 | (c & 0x3F)).to_u8()]) ?? ""
+}
+
+fn abajo(vk: i32) -> bool needs { Win } { Win.tecla(vk) < 0 }
+
+/// Olvida las teclas presionadas antes de empezar a capturar.
+pub fn limpiar_teclas() needs { Win } { for vk in 8..255 { let _ = Win.tecla(vk.to_i32()) } }
+
+/// Tecla presionada desde la última vuelta, con sus modificadores. Los modificadores solos no cuentan.
+pub fn capturar() -> Option<nucleo.Tecla> needs { Win } {
+    for vk in 8..255 {
+        if (vk >= 0x10 && vk <= 0x12) || vk == 0x5B || vk == 0x5C || (vk >= 0xA0 && vk <= 0xA5) { continue }
+        if Win.tecla(vk.to_i32()) == 0 { continue }
+        let mods: u32 = 0
+        if abajo(0x12) { mods |= nucleo.MOD_ALT }
+        if abajo(0x11) { mods |= nucleo.MOD_CTRL }
+        if abajo(0x10) { mods |= nucleo.MOD_SHIFT }
+        if abajo(0x5B) || abajo(0x5C) { mods |= nucleo.MOD_WIN }
+        return .Some(nucleo.Tecla { vk: vk.to_u32(), mods })
+    }
+    .None
+}

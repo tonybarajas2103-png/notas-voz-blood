@@ -1,0 +1,12 @@
+namespace nucleo
+
+test "wav de ida y vuelta, y recuperado sin cabecera completa" {
+    let b = cabecera_wav(4)
+    b.push_u16_le(16384); b.push_u16_le(49152)
+    let v = muestras(b.view_of())?
+    assert v.len() == 2 && v[0] == 0.5 && v[1] == -0.5
+    let roto = cabecera_wav(0)
+    roto.push_u16_le(16384)
+    assert muestras(roto.view_of())?.len() == 1
+    assert (try muestras("no es audio de verdad"))  is .Err(_)
+}

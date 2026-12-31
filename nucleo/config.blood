@@ -1,0 +1,76 @@
+/// Configuración del usuario: vive en `<carpeta de notas>/.config.json`.
+namespace nucleo
+
+pub const MOD_ALT: u32 = 1
+pub const MOD_CTRL: u32 = 2
+pub const MOD_SHIFT: u32 = 4
+pub const MOD_WIN: u32 = 8
+
+/// Una tecla de Windows (`vk`) con sus modificadores (`mods`: suma de `MOD_*`).
+@derive(std.Json, Copy, Eq)
+pub struct Tecla {
+    pub vk: u32
+    pub mods: u32 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct Config {
+    /// Empieza y termina de grabar. De fábrica: la tecla `<` de los teclados en español.
+    pub grabar: Tecla = Tecla { vk: 226, mods: 0 }
+    /// Abre el panel. De fábrica: AltGr + `<` (Windows ve AltGr como Ctrl + Alt).
+    pub panel: Tecla = Tecla { vk: 226, mods: 3 }
+    pub idioma: str = "es"
+    /// Palabras propias (nombres, términos) que el reconocedor debe favorecer.
+    pub vocabulario: str = ""
+    /// Cuánto se favorecen esas palabras. Con poco no corrige; con mucho las oye donde no están.
+    pub fuerza_vocabulario: f64 = 8.0
+    /// Tope de una grabación, en segundos.
+    pub max_segundos: u32 = 300
+    pub pitidos: bool = true
+}
+
+@derive(std.Json)
+struct Estado { activa: str = "" }
+
+/// Carpeta de las notas: `NOTAS_VOZ_DIR` o `%USERPROFILE%\NotasVoz`.
+pub fn raiz() -> str needs { std.sys.Env } {
+    let propia = std.sys.Env.var("NOTAS_VOZ_DIR") ?? ""
+    if !propia.is_empty() { return propia.replace("\\", "/") }
+    let casa = std.sys.Env.var("USERPROFILE") ?? "."
+    "${casa}/NotasVoz".replace("\\", "/")
+}
+
+pub fn ruta_config(raiz: str) -> str { "$raiz/.config.json" }
+
+/// Lee la configuración; si falta o está dañada, regresa la de fábrica.
+pub fn leer_config(raiz: str) -> Config needs { std.sys.Fs } {
+    let texto = std.sys.Fs.read_text(ruta_config(raiz)) ?? ""
+    let c: Config = std.json.decode<Config>(texto) ?? Config {}
+    if c.grabar.vk == 0 || c.grabar.vk > 254 { c.grabar = Config {}.grabar }
+    if c.panel.vk == 0 || c.panel.vk > 254 { c.panel = Config {}.panel }
+    if c.max_segundos < 5 || c.max_segundos > 3600 { c.max_segundos = 300 }
+    c
+}
+
+pub fn guardar_config(raiz: str, c: Config) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let texto = std.json.encode(c)
+    std.sys.Fs.write_atomic(ruta_config(raiz), texto)?
+}
+
+/// Nota donde caen las grabaciones; `omision` se usa (y se crea) si no hay ninguna elegida.
+pub fn nota_activa(raiz: str, omision: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let texto = std.sys.Fs.read_text("$raiz/.estado.json") ?? ""
+    let e: Estado = std.json.decode<Estado>(texto) ?? Estado {}
+    if !e.activa.is_empty() { return e.activa.clone() }
+    fijar_activa(raiz, omision)?
+}
+
+/// Elige (y crea si hace falta) la nota activa. Regresa el nombre ya limpio.
+pub fn fijar_activa(raiz: str, nombre: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let limpio = limpiar_nombre(nombre)
+    let ruta = ruta_nota(raiz, limpio)
+    if !std.sys.Fs.exists(ruta)? { std.sys.write_text(ruta, "# $limpio\n\n")? }
+    let texto = std.json.encode(Estado { activa: limpio.clone() })
+    std.sys.Fs.write_atomic("$raiz/.estado.json", texto)?
+    limpio
+}

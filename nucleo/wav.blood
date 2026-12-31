@@ -1,0 +1,48 @@
+/// WAV mono de 16 bits a 16 kHz: lo que graba el residente y lo que lee el transcriptor.
+namespace nucleo
+
+pub const HZ: u32 = 16000
+pub const CABECERA: u64 = 44
+
+pub fn cabecera_wav(bytes_audio: u32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(CABECERA)
+    b.push_str("RIFF"); b.push_u32_le(36 + bytes_audio); b.push_str("WAVEfmt ")
+    b.push_u32_le(16); b.push_u16_le(1); b.push_u16_le(1)
+    b.push_u32_le(HZ); b.push_u32_le(HZ * 2); b.push_u16_le(2); b.push_u16_le(16)
+    b.push_str("data"); b.push_u32_le(bytes_audio)
+    b
+}
+
+@derive(Copy, Show, Eq)
+pub struct WavInvalido { pub motivo: u32 }
+
+priv fn u16_en(b: [u8], i: u64) -> u32 { b[i].to_u32() | (b[i + 1].to_u32() << 8) }
+priv fn u32_en(b: [u8], i: u64) -> u32 { u16_en(b, i) | (u16_en(b, i + 2) << 16) }
+
+/// Muestras en `[-1, 1]`. Si la grabación se cortó y la cabecera quedó en cero, usa todo lo que hay.
+pub fn muestras(b: [u8]) -> Vec<f32> fails { WavInvalido } {
+    if b.len() < 12 || b[0] != 'R' || b[1] != 'I' || b[8] != 'W' { fail WavInvalido { motivo: 1 } }
+    let pos: u64 = 12
+    let formato_ok = false
+    while pos + 8 <= b.len() {
+        let n = u32_en(b, pos + 4).to_u64()
+        let datos = pos + 8
+        if b[pos] == 'f' && b[pos + 1] == 'm' {
+            if datos + 16 > b.len() { fail WavInvalido { motivo: 2 } }
+            formato_ok = u16_en(b, datos) == 1 && u16_en(b, datos + 2) == 1 && u32_en(b, datos + 4) == HZ && u16_en(b, datos + 14) == 16
+        } else if b[pos] == 'd' && b[pos + 1] == 'a' {
+            if !formato_ok { fail WavInvalido { motivo: 3 } }
+            let queda = b.len() - datos
+            let usar = if n == 0 || n > queda { queda } else { n }
+            let salida: Vec<f32> = Vec.with_capacity(usar / 2)
+            for i in 0..(usar / 2) {
+                let v = u16_en(b, datos + i * 2).to_i64()
+                let s = if v >= 32768 { v - 65536 } else { v }
+                salida.push(s.to_f32() / 32768.0)
+            }
+            return salida
+        }
+        pos = datos + n + (n & 1)
+    }
+    fail WavInvalido { motivo: 4 }
+}

@@ -1,0 +1,346 @@
+/// El programa que se queda prendido. Un solo hilo dormido en `GetMessage`: sin sondeos ni relojes
+/// mientras no se graba, así que en reposo no usa procesador.
+namespace residente
+
+const TROZOS: u64 = 4
+const BYTES_TROZO: u64 = 6400
+const TAM_CAB: u64 = 48
+const ID_PANEL: i32 = 100
+
+/// Combinaciones con las que también se acepta la tecla de grabar (Shift, Ctrl o ambas), para que
+/// funcione aunque en el juego vayas corriendo o agachado.
+const EXTRAS: [u32; 4] = [0, 4, 2, 6]
+
+struct App {
+    raiz: str
+    cfg: nucleo.Config
+    ventana: u64 = 0
+    luz: u64 = 0
+    teclas: nucleo.EstadoTeclas = nucleo.EstadoTeclas {}
+    mic: u64 = 0
+    memoria: u64 = 0
+    archivo: Option<std.os.Fd> = .None
+    audio: str = ""
+    nota: str = ""
+    hora: str = ""
+    escritos: u64 = 0
+    reloj_tope: u64 = 0
+    reloj_pausa: u64 = 0
+}
+
+fn App.decir(a: App, msg: str) needs { std.sys.Fs, std.sys.Clock } { nucleo.anotar(a.raiz, msg) }
+
+fn App.soltar_teclas(_a: App) needs { Win } {
+    for i in 0..4 { let _ = Win.soltar(0, i.to_i32()) }
+    let _ = Win.soltar(0, ID_PANEL)
+}
+
+fn App.poner_teclas(mut a: App) needs { Win, std.sys.Fs, std.sys.Clock } {
+    a.soltar_teclas()
+    let g = a.cfg.grabar
+    let ok = Win.registrar(0, 0, g.mods | 0x4000, g.vk) != 0
+    if g.mods == 0 {
+        for i in 1..4 {
+            let otra = nucleo.Tecla { vk: g.vk, mods: EXTRAS[i] }
+            if otra != a.cfg.panel { let _ = Win.registrar(0, i.to_i32(), EXTRAS[i] | 0x4000, g.vk) }
+        }
+    }
+    let ok2 = Win.registrar(0, ID_PANEL, a.cfg.panel.mods | 0x4000, a.cfg.panel.vk) != 0
+    a.teclas.grabar = ok
+    a.teclas.panel = ok2
+    nucleo.guardar_estado_teclas(a.raiz, a.teclas)
+    a.decir("teclas: grabar=$ok panel=$ok2")
+}
+
+fn App.abrir_mic(mut a: App) -> bool needs { Win, std.Unsafe } {
+    let f = std.bytes.Bytes.new()
+    f.push_u16_le(1); f.push_u16_le(1)
+    f.push_u32_le(nucleo.HZ); f.push_u32_le(nucleo.HZ * 2)
+    f.push_u16_le(2); f.push_u16_le(16); f.push_u16_le(0); f.push_u16_le(0)
+    let h: u64 = 0
+    // CALLBACK_THREAD: los trozos llegan como mensajes a este mismo hilo.
+    if Win.mic_abrir(mut h, 0xFFFFFFFF, f.view_of(), Win.hilo().to_u64(), 0, 0x20000) != 0 { return false }
+    a.memoria = Win.pedir(0x40, TROZOS * (TAM_CAB + BYTES_TROZO))
+    if a.memoria == 0 { let _ = Win.mic_cerrar(h); return false }
+    a.mic = h
+    for i in 0..TROZOS {
+        let cab = a.memoria + i * TAM_CAB
+        let datos = a.memoria + TROZOS * TAM_CAB + i * BYTES_TROZO
+        std.ffi.MutPtr.from_raw<u64>(cab).write(datos)
+        std.ffi.MutPtr.from_raw<u32>(cab + 8).write(BYTES_TROZO.to_u32())
+        let _ = Win.mic_preparar(h, cab, TAM_CAB.to_u32())
+        let _ = Win.mic_dar(h, cab, TAM_CAB.to_u32())
+    }
+    Win.mic_empezar(h) == 0
+}
+
+fn App.empezar(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock } {
+    let listo = try {
+        a.nota = nucleo.nota_activa(a.raiz, nucleo.ahora("Notas %Y-%m-%d"))?
+        let sello = nucleo.ahora("%Y%m%d-%H%M%S")
+        a.hora = nucleo.ahora("%H:%M")
+        let carpeta = "${a.raiz}/audios/${a.nota}"
+        std.sys.Fs.make_dir_all(carpeta)?
+        a.audio = "audios/${a.nota}/$sello.wav"
+        let fd = std.sys.Fs.open("${a.raiz}/${a.audio}", .Truncate)?
+        let viejo = std.mem.replace(mut a.archivo, .Some(move fd))
+        if move viejo is .Some(v) { std.sys.Fs.close_quiet(move v) }
+        a.escritos = 0
+        // Cabecera provisional: si la PC se apaga a media grabación, el audio se puede recuperar.
+        a.escribir(nucleo.cabecera_wav(0).view_of())?
+        true
+    } catch { std.sys.IoError { path, .. } => { a.decir("no se pudo crear el audio en $path"); false } }
+    if !listo { a.error(); return }
+    let con_mic = a.abrir_mic()
+    if con_mic != a.teclas.microfono {
+        a.teclas.microfono = con_mic
+        nucleo.guardar_estado_teclas(a.raiz, a.teclas)
+    }
+    if !con_mic {
+        a.decir("no se pudo abrir el micrófono")
+        a.cerrar_mic()
+        a.descartar()
+        a.error()
+        return
+    }
+    let _ = Win.prender(a.luz)
+    a.reloj_tope = Win.poner_reloj(0, 0, a.cfg.max_segundos * 1000, 0)
+    a.marcar("grabando")
+    a.decir("grabando en '${a.nota}'")
+    if a.cfg.pitidos { let _ = Win.pitar(1200, 120) }
+}
+
+fn App.error(a: App) needs { Win } {
+    if a.cfg.pitidos { for _i in 0..3 { let _ = Win.pitar(300, 110) } }
+}
+
+fn App.escribir(a: App, b: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if a.archivo is .Some(fd) { std.sys.Fs.write_all(fd, b)? }
+}
+
+/// Guarda el trozo que acaba de llenar el micrófono y se lo devuelve si se sigue grabando.
+fn App.trozo(mut a: App, cab: u64, seguir: bool) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock } {
+    if a.mic == 0 || cab < a.memoria || cab >= a.memoria + TROZOS * TAM_CAB { return }
+    let datos = std.ffi.Ptr.from_raw<u64>(cab).read()
+    let n = std.ffi.Ptr.from_raw<u32>(cab + 12).read().to_u64()
+    if n > 0 && n <= BYTES_TROZO {
+        let b: Vec<u8> = Vec.with_capacity(n)
+        let p = std.ffi.Ptr.from_raw<u8>(datos)
+        for i in 0..n { b.push(p.read_at(i)) }
+        try { a.escribir(b.view_of())?; a.escritos += n } catch {
+            std.sys.IoError { .. } => a.decir("no se pudo escribir un trozo de audio (¿disco lleno?)")
+        }
+    }
+    if seguir { let _ = Win.mic_dar(a.mic, cab, TAM_CAB.to_u32()) }
+}
+
+fn App.cerrar_mic(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock } {
+    if a.mic != 0 {
+        let _ = Win.mic_parar(a.mic)
+        let m = Mensaje {}
+        while Win.asomar(mut m, 0, 0x3BE, MM_WIM_DATA, 1) != 0 {
+            if m.tipo == MM_WIM_DATA { a.trozo(m.lparam, false) }
+        }
+        for i in 0..TROZOS { let _ = Win.mic_soltar(a.mic, a.memoria + i * TAM_CAB, TAM_CAB.to_u32()) }
+        let _ = Win.mic_cerrar(a.mic)
+        a.mic = 0
+    }
+    if a.memoria != 0 { let _ = Win.devolver(a.memoria); a.memoria = 0 }
+}
+
+fn App.cerrar_archivo(mut a: App) needs { std.sys.Fs } {
+    if std.mem.take(mut a.archivo) is .Some(fd) {
+        let cab = nucleo.cabecera_wav(a.escritos.to_u32())
+        let _ = std.sys.Fs.write_at(fd, 0, cab.view_of()) ?? 0
+        std.sys.Fs.close_quiet(move fd)
+    }
+}
+
+/// Deja apuntado junto al audio de qué nota es. Mientras se graba termina en `.grabando`; ya completo,
+/// en `.pendiente`, que es lo que busca el transcriptor.
+fn App.marcar(a: App, fase: str) needs { std.sys.Fs, std.sys.Clock } {
+    let p = nucleo.Pendiente { nota: a.nota.clone(), hora: a.hora.clone(), audio: a.audio.clone() }
+    std.sys.Fs.write_atomic("${a.raiz}/${a.audio}.$fase", std.json.encode(p)) catch {
+        std.sys.IoError { .. } => a.decir("no se pudo apuntar la nota de ${a.audio}")
+    }
+}
+
+fn App.descartar(mut a: App) needs { std.sys.Fs } {
+    a.cerrar_archivo()
+    std.sys.Fs.remove("${a.raiz}/${a.audio}") catch { std.sys.IoError { .. } => () }
+    std.sys.Fs.remove("${a.raiz}/${a.audio}.grabando") catch { std.sys.IoError { .. } => () }
+}
+
+fn App.terminar(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let _ = Win.quitar_reloj(0, a.reloj_tope)
+    a.cerrar_mic()
+    let _ = Win.apagar(a.luz)
+    if a.escritos < 12800 {
+        a.descartar()
+        a.decir("grabación muy corta, descartada")
+    } else {
+        a.cerrar_archivo()
+        a.marcar("pendiente")
+        std.sys.Fs.remove("${a.raiz}/${a.audio}.grabando") catch { std.sys.IoError { .. } => () }
+        a.decir("guardado ${a.audio}")
+        a.lanzar("notas-voz-transcriptor.exe")
+    }
+    if a.cfg.pitidos { let _ = Win.pitar(600, 90); let _ = Win.pitar(500, 90) }
+}
+
+fn App.alternar(mut a: App) needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    if a.mic == 0 { a.empezar() } else { a.terminar() }
+}
+
+/// Arranca otro de los programas, que están en la misma carpeta que este, sin esperarlo: `WinExec`
+/// se quedaría detenido hasta que el transcriptor acabara y la tecla no respondería mientras tanto.
+fn App.lanzar(a: App, programa: str) needs { Win, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let ruta = "${carpeta_propia()}/$programa"
+    let linea = std.bytes.of_str("\"$ruta\"")
+    linea.push(0)
+    let inicio: [u8; 104] = [0; 104]
+    inicio[0] = 104
+    let info: [u64; 3] = [0; 3]
+    if Win.crear_proceso(0, mut linea, 0, 0, 0, 0, 0, 0, mut inicio, mut info) == 0 {
+        a.decir("no se pudo abrir $ruta")
+        return
+    }
+    let _ = Win.cerrar(info[0])
+    let _ = Win.cerrar(info[1])
+}
+
+/// Abre el panel; si ya está abierto lo trae al frente, y si ya está al frente lo cierra.
+fn App.panel(a: App) needs { Win, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let v = Win.buscar_ventana(.None, c"Notas de voz · panel")
+    if v == 0 {
+        let _ = Win.permitir_frente(0xFFFFFFFF)
+        a.lanzar("notas-voz-panel.exe")
+    } else if Win.al_frente() == v {
+        let _ = Win.mandar(v, WM_CLOSE, 0, 0)
+    } else {
+        let _ = Win.mostrar(v, 9)
+        let _ = Win.traer(v)
+    }
+}
+
+fn carpeta_propia() -> str needs { Win } {
+    let b: [u8; 1024] = [0; 1024]
+    let n = Win.ruta_propia(0, mut b).to_u64()
+    let yo = (std.text.from_utf8_slice(b[0..n]) ?? "").replace("\\", "/")
+    std.path.parent(yo) ?? "."
+}
+
+/// ¿Quedó algún audio sin transcribir de una vez anterior? Lo que se cortó a media grabación
+/// (se fue la luz, se cerró Windows) también cuenta: se rescata lo que alcanzó a guardarse.
+fn rescatar_pendientes(raiz: str) -> bool needs { std.sys.Fs } {
+    let hay = false
+    let notas = std.sys.Fs.list("$raiz/audios") ?? []
+    for n in notas {
+        if !(n.kind is .Dir) { continue }
+        let archivos = std.sys.Fs.list("$raiz/audios/${n.name}") ?? []
+        for f in archivos {
+            if f.name.ends_with(".pendiente") { hay = true }
+            if f.name.ends_with(".grabando") {
+                let de = "$raiz/audios/${n.name}/${f.name}"
+                std.sys.Fs.rename(de, de.replace(".grabando", ".pendiente")) catch { std.sys.IoError { .. } => { continue } }
+                hay = true
+            }
+        }
+    }
+    hay
+}
+
+fn escuchar() -> u8 needs { Win, std.Unsafe, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let raiz = nucleo.raiz()
+    std.sys.Fs.make_dir_all("$raiz/audios") catch { std.sys.IoError { .. } => { return 1 } }
+    let cfg = nucleo.leer_config(raiz)
+    let a = App { raiz, cfg }
+    let hwnd_mensajes: u64 = 0xFFFFFFFFFFFFFFFD
+    a.ventana = Win.crear_ventana(0, c"STATIC", c"NotasDeVozResidente", 0, 0, 0, 0, 0, hwnd_mensajes, 0, 0, 0)
+    a.luz = Win.evento(0, 1, 0, c"NotasDeVozGrabando")
+    a.poner_teclas()
+    if rescatar_pendientes(a.raiz) { a.lanzar("notas-voz-transcriptor.exe") }
+    a.decir("iniciado")
+    let m = Mensaje {}
+    while Win.esperar(mut m, 0, 0, 0) > 0 {
+        if m.tipo == WM_HOTKEY {
+            if m.wparam == ID_PANEL.to_u64() { a.panel() } else { a.alternar() }
+        } else if m.tipo == MM_WIM_DATA {
+            a.trozo(m.lparam, true)
+        } else if m.tipo == WM_TIMER && m.hwnd == 0 {
+            if a.mic != 0 && m.wparam == a.reloj_tope { a.terminar() }
+            else if m.wparam == a.reloj_pausa { a.reanudar() }
+        } else if m.tipo == nucleo.AVISO_RECARGAR {
+            a.cfg = nucleo.leer_config(a.raiz)
+            a.reanudar()
+        } else if m.tipo == nucleo.AVISO_PAUSAR {
+            // El panel está capturando una tecla nueva. Si se cierra a medias, las teclas vuelven solas.
+            a.soltar_teclas()
+            if a.reloj_pausa == 0 { a.reloj_pausa = Win.poner_reloj(0, 0, 20000, 0) }
+        } else if m.tipo == nucleo.AVISO_ALTERNAR {
+            a.alternar()
+        } else if m.tipo == nucleo.AVISO_SALIR {
+            break
+        } else {
+            let _ = Win.despachar(m)
+        }
+    }
+    if a.mic != 0 { a.terminar() }
+    a.soltar_teclas()
+    a.decir("cerrado")
+    a.cerrar_archivo()
+    if move a.archivo is .Some(v) { std.sys.Fs.close_quiet(move v) }
+    0
+}
+
+fn App.reanudar(mut a: App) needs { Win, std.sys.Fs, std.sys.Clock } {
+    if a.reloj_pausa != 0 { let _ = Win.quitar_reloj(0, a.reloj_pausa); a.reloj_pausa = 0 }
+    a.poner_teclas()
+}
+
+fn residente_vivo() -> u64 needs { Win } {
+    Win.buscar_hija(0xFFFFFFFFFFFFFFFD, 0, c"STATIC", c"NotasDeVozResidente")
+}
+
+/// Órdenes de consola: `pendientes`, `hecho <nota> <id> "<motivo>"`, `estado`, `panel` y `salir`.
+fn orden(args: Vec<str>) -> u8 needs { Win, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let raiz = nucleo.raiz()
+    let cual = args[0].clone()
+    if cual == "pendientes" {
+        for n in nucleo.listar(raiz)? {
+            for e in nucleo.leer_nota(raiz, n.nombre) { std.sys.Stdio.write_out("[${n.nombre}] ${e.id}  ${e.texto}\n")? }
+        }
+        return 0
+    }
+    if cual == "hecho" && args.len() == 4 {
+        let ok = nucleo.quitar(raiz, args[1], args[2], nucleo.ahora("%Y-%m-%d %H:%M"), args[3])?
+        if ok { nucleo.anotar(raiz, "quitada ${args[2]} de '${args[1]}': ${args[3]}") }
+        std.sys.Stdio.write_out(if ok { "quitada\n" } else { "NO ENCONTRADA\n" })?
+        return if ok { 0 } else { 1 }
+    }
+    let v = residente_vivo()
+    if cual == "estado" {
+        let e = nucleo.leer_estado_teclas(raiz)
+        std.sys.Stdio.write_out("prendido=${v != 0} tecla_grabar=${e.grabar} tecla_panel=${e.panel} microfono=${e.microfono}\n")?
+        return if v != 0 { 0 } else { 1 }
+    }
+    if cual == "salir" || cual == "grabar" || cual == "recargar" {
+        if v == 0 { std.sys.Stdio.write_out("no está prendido\n")?; return 1 }
+        let aviso = if cual == "salir" { nucleo.AVISO_SALIR } else if cual == "grabar" { nucleo.AVISO_ALTERNAR } else { nucleo.AVISO_RECARGAR }
+        let _ = Win.mandar(v, aviso, 0, 0)
+        return 0
+    }
+    std.sys.Stdio.write_out("Uso: notas-voz [pendientes | hecho <nota> <id> <motivo> | estado | grabar | recargar | salir]\n")?
+    2
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.Unsafe, Win } {
+        let args = std.os.args()
+        if args.len() > 0 {
+            return try { orden(args)? } catch { std.sys.IoError { .. } => 1, std.Malformed { .. } => 1 }
+        }
+        if residente_vivo() != 0 { return 0 }
+        escuchar()
+    }
+}

@@ -1,0 +1,175 @@
+/// Transcribe con TinyASR (el modelo que Telegram publicó en diciembre de 2026) lo que haya pendiente.
+/// Todo pasa en la PC: el audio nunca sale a internet.
+namespace transcriptor
+
+extern service Asr {
+    fn cargar(asr: std.ffi.CStr, vad: std.ffi.CStr, mut err: [u8]) -> u64 = "tinyasr_load_file"
+    fn hilos(m: u64, n: u32) = "tinyasr_set_threads"
+    fn soltar(m: u64) = "tinyasr_free"
+    fn abrir(m: u64, idioma: std.ffi.CStr, beam: u32, mut err: [u8]) -> u64 = "tinyasr_file_new"
+    fn contexto(f: u64, titulo: std.ffi.CStr, desc: u64, pie: u64, fuerza: f32) = "tinyasr_file_set_context"
+    fn dar(f: u64, pcm: [f32]) = "tinyasr_file_push"
+    fn acabar(f: u64) = "tinyasr_file_finish"
+    fn siguiente(f: u64) -> Option<std.ffi.CStr> = "tinyasr_file_next"
+    fn cerrar(f: u64) = "tinyasr_file_free"
+}
+
+extern service Yo {
+    fn ruta(modulo: u64, mut b: [u8]) -> u32 = "GetModuleFileNameA"
+}
+
+@derive(std.Json)
+struct Palabra { text: str = "", start: f64 = 0.0, end: f64 = 0.0 }
+
+pub struct Fallo { pub motivo: str }
+
+fn hasta_nul(b: [u8]) -> str {
+    let n: u64 = 0
+    while n < b.len() && b[n] != 0 { n += 1 }
+    std.text.from_utf8_slice(b[0..n]) ?? "error sin texto"
+}
+
+/// El `.tzf` cuyo nombre incluye el idioma: `en-es-it-pt.tzf` sirve para `es`.
+fn modelo_para(carpeta: str, idioma: str) -> str needs { std.sys.Fs } fails { Fallo } {
+    let archivos = std.sys.Fs.list(carpeta) catch { std.sys.IoError { .. } => fail Fallo { motivo: "falta la carpeta $carpeta" } }
+    for a in archivos {
+        if !a.name.ends_with(".tzf") { continue }
+        for parte in a.name.replace(".tzf", "").split("-") {
+            if parte == idioma { return "$carpeta/${a.name}" }
+        }
+    }
+    fail Fallo { motivo: "no hay modelo para '$idioma' en $carpeta" }
+}
+
+struct Motor { m: u64 }
+
+fn abrir_motor(carpeta: str, idioma: str) -> Motor needs { Asr, std.sys.Fs } fails { Fallo } {
+    let ruta = modelo_para(carpeta, idioma)?
+    let err: [u8; 512] = [0; 512]
+    let m = provide { std.mem.Arena } {
+        let r = std.ffi.CStr.from_str(ruta) catch { std.Malformed { .. } => fail Fallo { motivo: "ruta inválida" } }
+        let v = std.ffi.CStr.from_str("$carpeta/silero_vad.onnx") catch { std.Malformed { .. } => fail Fallo { motivo: "ruta inválida" } }
+        Asr.cargar(r, v, mut err)
+    }
+    if m == 0 { fail Fallo { motivo: "no se pudo cargar el modelo: ${hasta_nul(err)}" } }
+    Asr.hilos(m, 4)
+    Motor { m }
+}
+
+fn transcribir(motor: Motor, pcm: Vec<f32>, idioma: str, vocabulario: str, fuerza: f64) -> str needs { Asr } fails { Fallo } {
+    let err: [u8; 512] = [0; 512]
+    provide { std.mem.Arena } {
+        let lang = std.ffi.CStr.from_str(idioma) catch { std.Malformed { .. } => fail Fallo { motivo: "idioma inválido" } }
+        let f = Asr.abrir(motor.m, lang, 4, mut err)
+        if f == 0 { fail Fallo { motivo: hasta_nul(err) } }
+        defer Asr.cerrar(f)
+        if !vocabulario.trim().is_empty() {
+            if (try std.ffi.CStr.from_str(vocabulario)) is .Ok(v) { Asr.contexto(f, v, 0, 0, fuerza.to_f32()) }
+        }
+        let texto = ""
+        let i: u64 = 0
+        while i < pcm.len() {
+            let hasta = std.num.min(i + 80000, pcm.len())
+            Asr.dar(f, pcm.view_of()[i..hasta])
+            vaciar(f, mut texto)
+            i = hasta
+        }
+        Asr.acabar(f)
+        vaciar(f, mut texto)
+        texto.trim()
+    }
+}
+
+/// Junta las palabras que ya estén listas. El JSON es del modelo y solo vive hasta la siguiente llamada.
+fn vaciar(f: u64, mut texto: str) needs { Asr } {
+    while Asr.siguiente(f) is .Some(c) {
+        let palabras: Vec<Palabra> = std.json.decode<Vec<Palabra>>(c.to_str() ?? "[]") ?? []
+        for p in palabras {
+            let t = p.text.replace("\n", " ").trim()
+            if t.is_empty() { continue }
+            if !texto.is_empty() { texto.push(" ") }
+            texto.push(t)
+        }
+    }
+}
+
+/// Rutas de todos los `.pendiente`, del más viejo al más nuevo.
+fn pendientes(raiz: str) -> Vec<str> needs { std.sys.Fs } {
+    let salida: Vec<str> = []
+    for n in std.sys.Fs.list("$raiz/audios") ?? [] {
+        if !(n.kind is .Dir) { continue }
+        for f in std.sys.Fs.list("$raiz/audios/${n.name}") ?? [] {
+            if f.name.ends_with(".pendiente") { salida.push("$raiz/audios/${n.name}/${f.name}") }
+        }
+    }
+    salida.sort_by { a, b => std.Ord.cmp(std.path.file_name(a) ?? "", std.path.file_name(b) ?? "") }
+    salida
+}
+
+fn atender(motor: Motor, raiz: str, cfg: nucleo.Config, ruta: str)
+    needs { Asr, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let p: nucleo.Pendiente = try { std.json.decode<nucleo.Pendiente>(std.sys.Fs.read_text(ruta)?)? } catch {
+        _ => { std.sys.Fs.remove(ruta)?; nucleo.anotar(raiz, "pendiente dañado: $ruta"); return }
+    }
+    let wav = "$raiz/${p.audio}"
+    if !std.sys.Fs.exists(wav)? { std.sys.Fs.remove(ruta)?; return }
+    let texto = if p.intentos >= 2 { SIN_TEXTO } else {
+        // Se apunta el intento antes de empezar: si esto se cae dos veces con el mismo audio, no insiste.
+        let otra = nucleo.Pendiente { nota: p.nota.clone(), hora: p.hora.clone(), audio: p.audio.clone(), intentos: p.intentos + 1 }
+        std.sys.Fs.write_atomic(ruta, std.json.encode(otra))?
+        try {
+            let pcm = nucleo.muestras(std.sys.Fs.read(wav)?.view_of())?
+            transcribir(motor, pcm, cfg.idioma, cfg.vocabulario, cfg.fuerza_vocabulario)?
+        } catch {
+            Fallo { motivo } => { nucleo.anotar(raiz, "error transcribiendo $wav: $motivo"); SIN_TEXTO }
+            nucleo.WavInvalido { motivo } => { nucleo.anotar(raiz, "wav inválido ($motivo): $wav"); SIN_TEXTO }
+            std.sys.IoError { .. } => { nucleo.anotar(raiz, "no se pudo leer $wav"); SIN_TEXTO }
+        }
+    }
+    if texto.is_empty() {
+        nucleo.anotar(raiz, "sin voz detectada, no se anota: $wav")
+    } else {
+        nucleo.agregar(raiz, p.nota, p.hora, texto, p.audio)?
+        nucleo.anotar(raiz, "nota '${p.nota}': $texto")
+    }
+    std.sys.Fs.remove(ruta)?
+}
+
+const SIN_TEXTO: str = "(no se pudo transcribir; el audio está guardado)"
+
+/// Da vueltas hasta que no quede nada: así también atiende lo que se grabó mientras transcribía.
+fn todo(raiz: str) needs { Asr, Yo, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError, std.Malformed, Fallo } {
+    if pendientes(raiz).is_empty() { return }
+    let cfg = nucleo.leer_config(raiz)
+    let motor = abrir_motor(carpeta_modelos(), cfg.idioma)?
+    defer Asr.soltar(motor.m)
+    loop {
+        let lista = pendientes(raiz)
+        if lista.is_empty() { break }
+        for r in lista { atender(motor, raiz, cfg, r)? }
+    }
+}
+
+fn carpeta_modelos() -> str needs { std.sys.Env, Yo } {
+    let propia = std.sys.Env.var("NOTAS_VOZ_MODELOS") ?? ""
+    if !propia.is_empty() { return propia }
+    let b: [u8; 1024] = [0; 1024]
+    let _ = Yo.ruta(0, mut b)
+    let yo = hasta_nul(b).replace("\\", "/")
+    "${std.path.parent(yo) ?? "."}/modelos"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Asr, Yo } {
+        let raiz = nucleo.raiz()
+        try {
+            // Un solo transcriptor a la vez: el segundo espera y casi siempre ya no encuentra nada.
+            std.sys.Fs.with_lock("$raiz/.transcribiendo", .Exclusive) { todo(raiz)? }?
+            0
+        } catch {
+            Fallo { motivo } => { nucleo.anotar(raiz, "transcriptor: $motivo"); 1 }
+            std.sys.IoError { path, .. } => { nucleo.anotar(raiz, "transcriptor: error con $path"); 1 }
+            std.Malformed { .. } => { nucleo.anotar(raiz, "transcriptor: un archivo no es texto UTF-8"); 1 }
+        }
+    }
+}

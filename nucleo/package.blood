@@ -1,0 +1,6 @@
+/// Lo que comparten los tres programas: configuración, notas en Markdown y nombres de teclas.
+Package {
+    name: "nucleo"
+    version: "1.0.0"
+    caps: []
+}
