@@ -27,6 +27,8 @@ Los `.pendiente` son la cola. Si algo se interrumpe siguen ahí, y al arrancar `
 
 Lo abre quien lo vaya a mostrar. El candado `.siguiendo` deja pasar a uno, así que da igual si lo piden los dos. Termina cuando desaparece `.grabando`, o a los 6 segundos sin audio nuevo por si el residente se cerró de golpe.
 
+Si la voz entra muy bajita, se le sube el volumen en memoria antes de dársela al modelo, aquí y en la transcripción final. El archivo de audio no se modifica.
+
 No sustituye a la transcripción final, que ve el audio completo y acierta más.
 
 ## Decisiones

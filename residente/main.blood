@@ -310,7 +310,7 @@ fn residente_vivo() -> u64 needs { Win } {
     Win.buscar_hija(0xFFFFFFFFFFFFFFFD, 0, c"STATIC", c"NotasDeVozResidente")
 }
 
-/// Órdenes de consola: `pendientes`, `hecho <nota> <id> "<motivo>"`, `estado`, `panel` y `salir`.
+/// Órdenes de consola: `pendientes`, `hecho <nota> <id> "<motivo>"`, `estado`, `grabar`, `recargar` y `salir`.
 fn orden(args: Vec<str>) -> u8 needs { Win, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let raiz = nucleo.raiz()
     let cual = args[0].clone()

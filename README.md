@@ -4,11 +4,13 @@ Presionas una tecla, hablas, la vuelves a presionar, y lo que dijiste queda escr
 
 ![Panel](docs/img/panel.png)
 
-Está escrito en [Blood](https://github.com/anomalyco/blood) y transcribe con [TinyASR](https://github.com/dkaraush/tinyasr), el modelo de voz a texto de Telegram. Es para Windows 10 y 11 de 64 bits.
+Está escrito en [Blood](https://github.com/anomalyco/blood) y transcribe con [TinyASR](https://github.com/dkaraush/tinyasr), el modelo de voz a texto de Telegram. Es para Windows de 64 bits; se ha probado en Windows 11.
 
 ![Burbuja](docs/img/burbuja.png)
 
 ## Usarlo
+
+Todavía no hay una versión lista para descargar: primero hay que [compilarlo](docs/compilar.md). Los programas quedan en la carpeta `dist`.
 
 1. Abre `notas-voz.exe`. No muestra ventana: se queda esperando la tecla.
 2. Presiona <kbd>&lt;</kbd> para empezar (un pitido agudo) y otra vez para terminar (dos graves). Mientras tanto, la burbuja de abajo de la pantalla va mostrando lo que entiende. Unos segundos después el texto está en la nota.
@@ -45,7 +47,7 @@ En `%USERPROFILE%\NotasVoz`, o en la carpeta que diga la variable `NOTAS_VOZ_DIR
 | `audios/<nota>/<fecha>-<hora>.wav` | El audio de cada apunte. |
 | `.borradas/` | Lo que quitaste, con la fecha y el motivo. |
 | `.config.json` | La configuración. |
-| `.notas_voz.log` | Qué ha pasado y qué ha fallado. |
+| `.notas_voz.log` | Qué ha pasado y qué ha fallado. Incluye el texto de cada apunte, también de los que borres. |
 
 Los audios no se borran solos: cada minuto ocupa unos 2 MB.
 
@@ -76,8 +78,8 @@ notas-voz salir                           lo apaga
 
 | | Memoria | Procesador |
 | --- | --- | --- |
-| Esperando la tecla | 7 MB (4 MB propios) | 0 |
-| Grabando con texto en vivo | 68 MB, más la burbuja | un tercio de un núcleo |
+| Esperando la tecla | 8 MB (4 MB propios) | 0 |
+| Grabando con texto en vivo | 60 a 70 MB, más 90 MB de la burbuja | un tercio de un núcleo |
 | Transcribiendo | 129 MB como máximo | unos segundos |
 | Con el panel abierto | 110 MB | solo mientras se ve |
 
@@ -97,6 +99,10 @@ El transcriptor, la burbuja y el panel son programas aparte que se cierran al te
 - [Cómo está hecho y por qué](docs/arquitectura.md)
 
 Blood todavía está en una versión muy temprana (0.0.28) y cambia sin avisar, así que el proyecto fija esa versión exacta.
+
+## Licencia
+
+[MIT](LICENSE): puedes usarlo, cambiarlo y compartirlo, conservando el aviso de autoría. TinyASR y sus modelos no vienen en este repositorio; `preparar.sh` los baja y tienen su propia licencia.
 
 ## Créditos
 

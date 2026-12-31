@@ -214,7 +214,8 @@ fn atender(mut p: Panel, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Win, ui.
         }
         .AbrirAudio(i) => if i < p.entradas.len() {
             let a = p.entradas[i].audio.clone()
-            if !a.is_empty() && !a.contains("..") { abrir_archivo("${p.raiz}/$a") }
+            // La ruta sale de un archivo editable: solo se abren audios de la carpeta de notas.
+            if a.starts_with("audios/") && a.ends_with(".wav") && !a.contains("..") { abrir_archivo("${p.raiz}/$a") }
         }
         .BorrarNota => if p.armado == 0 { p.armado = std.time.wall_ns() + 4_000_000_000 } else {
             p.armado = 0
