@@ -73,18 +73,18 @@ fn reloj(s: u64) -> str {
 
 fn dibujar(b: Burbuja, mut v: ui.View<Msg>) {
     let ya = b.fin != 0
-    let acento: u32 = if ya { 0x4DFFB0 } else { 0xFF4FD8 }
+    let acento: u32 = if ya { 0x4DFFB0 } else { 0xFF2B4A }
     v.col("raiz", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(8.0) }) { mut v =>
         let vidrio = v.style(ui.Style {
-            radius: 24.0, corners: .Squircle, clip_children: true, border_w: 1.0, border: .Some(c(0xFFFFFF, 0.34))
-            gradient: .Some(ui.Gradient { from: c(if ya { 0x1D5F5E } else { 0x6A2F86 }, 0.80), to: c(0x16183A, 0.84), vertical: true, rim_alpha: 0.7 })
+            radius: 24.0, corners: .Squircle, clip_children: true, border_w: 1.0, border: .Some(c(if ya { 0x4DFFB0 } else { 0xA66BFF }, 0.55))
+            gradient: .Some(ui.Gradient { from: c(if ya { 0x123A32 } else { 0x35124F }, 0.84), to: c(0x0A0711, 0.88), vertical: true, rim_alpha: 0.7 })
         })
         v.stack("vidrio", ui.Box { style: vidrio }) { mut v =>
             // Reflejo: la luz pega arriba y se apaga hacia abajo.
             v.col("reflejo", ui.Box { pad: ui.Insets { left: 5.0, top: 3.0, right: 5.0, bottom: 0.0 } }) { mut v =>
                 v.rect("brillo", ui.Box { h: .Fixed { pt: 30.0 }, style: v.style(ui.Style {
                     radii: .Some(ui.CornerRadii { tl: 20.0, tr: 20.0, br: 14.0, bl: 14.0 })
-                    gradient: .Some(ui.Gradient { from: c(0xFFFFFF, 0.20), to: c(0xFFFFFF, 0.0), vertical: true })
+                    gradient: .Some(ui.Gradient { from: c(0xB48CFF, 0.17), to: c(0xB48CFF, 0.0), vertical: true })
                 }) })
             }
             v.col("dentro", ui.Box { gap: 6.0, pad: ui.Insets.xy(20.0, 13.0) }) { mut v =>
